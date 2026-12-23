@@ -141,9 +141,12 @@ class Releve:
             reussi = scrap.scraper(
                 sources, tout, Path.home() / "Downloads", attente=0, automate=None if manuel else automate,
                 arret=self.stop.is_set, connexion=self.connexion, relais=self.relais)
+            trouvees = affaires_nouvelles()
+            if trouvees:
+                print(f"{trouvees} : regarde le module Nouveautés.")
             if self.relais and not self.stop.is_set():
                 scrap.notifier("Relevé terminé" if reussi else "Relevé incomplet",
-                               "Tes listes sont à jour." if reussi else "Regarde le journal dans le cockpit.")
+                               (trouvees or "Tes listes sont à jour.") if reussi else "Regarde le journal dans le cockpit.")
             return reussi
         self.lancer("releve", travail)
 
@@ -179,6 +182,17 @@ class Releve:
                 "blocage": self.automate.blocage if self.en_cours and self.automate else "", "reprendre": bool(self.relais),
                 "genre": self.genre, "numero": self.numero, "ajouts": self.ajouts,
                 "total": self.total, "reussi": self.reussi, "lignes": self.lignes[depuis:], "n": len(self.lignes)}
+
+
+def affaires_nouvelles():
+    """« 3 affaires nouvelles... » depuis le relevé précédent, avec les réglages de départ ; "" s'il n'y en a pas."""
+    try:
+        optimiseur = charger("2_optimiser_panier.py")
+        n = len(optimiseur.nouveautes(optimiseur.Config(), optimiseur.ReglagesColis())["affaires"])
+    except (Exception, SystemExit):            # un relevé réussi ne doit pas échouer pour ce résumé
+        noter(traceback.format_exc())
+        return ""
+    return f"{n} affaire{'s' if n > 1 else ''} nouvelle{'s' if n > 1 else ''} ou à prix baissé" if n else ""
 
 
 def noter(texte):
@@ -374,6 +388,21 @@ class Cockpit:
 
     def colis(self, corps):
         """Les colis à prendre et les cartes à attendre."""
+        return self._acheter(corps, lambda o, config, reglages: o.colis(config, reglages))
+
+    def nouveautes(self, corps):
+        """Ce qui a changé depuis le relevé précédent, ou depuis quelques jours."""
+        try:
+            jours = min(3650, max(0, int(corps.get("jours") or 0)))
+        except (TypeError, ValueError):
+            raise Erreur("Période illisible.")
+        return self._acheter(corps, lambda o, config, reglages: o.nouveautes(config, reglages, jours))
+
+    def historique(self, corps):
+        return charger("2_optimiser_panier.py").historique_carte(str(corps.get("lien") or ""))
+
+    def _acheter(self, corps, calcul):
+        """Lance un calcul du module Colis avec les réglages reçus de la page."""
         optimiseur = charger("2_optimiser_panier.py")
         try:
             defaut = optimiseur.ReglagesColis()
@@ -381,7 +410,7 @@ class Cockpit:
                 return min(maxi, max(mini, float(corps[nom]))) if corps.get(nom) is not None else getattr(defaut, nom)
             demandes = corps.get("bonus") or {}
             with self.calculs:
-                return optimiseur.colis(optimiseur.Config(
+                return calcul(optimiseur, optimiseur.Config(
                     suivi=str(corps.get("suivi") or "prudent"), ventes_nouveau=max(0, int(corps.get("ventes_nouveau") or 0)),
                     sans_nouveaux=bool(corps.get("sans_nouveaux")), exclus=tuple(str(v) for v in corps.get("exclus") or []),
                     cartes=tuple(str(c) for c in corps.get("cartes") or [])), optimiseur.ReglagesColis(
@@ -569,7 +598,7 @@ class Requete(BaseHTTPRequestHandler):
                    "/api/releve/stop": c.arreter_releve,
                    "/api/releve/reprendre": c.reprendre,
                    "/api/releve/connecte": c.confirmer_connexion, "/api/parcourir": c.parcourir, "/api/panier": c.panier,
-                   "/api/affaires": c.affaires, "/api/colis": c.colis, "/api/correction": c.corriger,
+                   "/api/affaires": c.affaires, "/api/colis": c.colis, "/api/nouveautes": c.nouveautes, "/api/historique": c.historique, "/api/correction": c.corriger,
                    "/api/vendeurs": c.corriger_vendeur, "/api/frais": c.enregistrer_frais, "/api/quitter": self.quitter,
                    "/api/redemarrer": self.redemarrer}
         if self.path in actions:
@@ -653,6 +682,7 @@ def main():
     if not serveur:
         return
     print(f"Cockpit : {adresse}")
+    scrap.noter_historique(scrap.lire_listings())      # point de départ de l'historique : le relevé déjà fait
     Requete.cockpit = Cockpit(sys.stdout)
     Requete.cockpit.adresse = adresse
     serveur.derniere_requete = time.monotonic()

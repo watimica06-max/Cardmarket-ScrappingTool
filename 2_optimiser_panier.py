@@ -21,16 +21,19 @@ Vendeurs à ne jamais proposer, dont ton propre compte : Panier/vendeurs_exclus.
 Installation : python -m pip install numpy scipy pandas
 """
 import argparse
+import contextlib
 import json
 import re
+import sqlite3
 import sys
 import unicodedata
 import webbrowser
 from collections import defaultdict
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from html import escape
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import quote
 
 import numpy as np
@@ -43,6 +46,7 @@ LISTINGS = DOSSIER / "listings.csv"
 FRAIS_CSV = DOSSIER / "frais_port.csv"
 VENDEURS_CSV = DOSSIER / "vendeurs.csv"
 LISTES = DOSSIER / "listes.json"        # écrit par le script 1
+HISTORIQUE = DOSSIER / "historique.db"  # écrit par le script 1
 CORRECTIONS = DOSSIER / "corrections.json"      # offres écartées ou dont l'état est corrigé depuis le cockpit
 SORTIE = DOSSIER / "panier_a_acheter.html"
 
@@ -777,6 +781,166 @@ class ReglagesColis:
     gardes: tuple = ()          # colis figés : ({"vendeur", "lignes": [{lien, etat, langue, reverse, prix, quantite}]}, ...)
 
 
+def _marche(config, reglages):
+    """
+    Les offres groupées par carte, et la valeur de chaque carte ramenée à une PO. Une carte est repérée par
+    (adresse, Reverse exigée ?) : suivie dans deux listes, elle ne compte qu'une fois, sauf si l'une exige la Reverse.
+    """
+    cartes, offres, _, _ = preparer(config)
+    voulus, exclus = config.cartes and set(config.cartes), {v.lower() for v in config.exclus}
+    m = SimpleNamespace(cartes=cartes, offres=offres, bonus=dict(reglages.bonus), frais=lire_frais(), groupes=defaultdict(list),
+                        noms={}, quantites={}, references={})          # noms : cartes cherchées ici
+    m.part, vues = round(min(c for _, _, _, c in m.frais) / max(1, reglages.par_colis), 2), set()
+    for o in offres:
+        carte = cartes[o.carte]
+        cle = carte.lien.split("?")[0], bool(re.search(r"isReverseHolo=Y", carte.lien, re.I))
+        if voulus is None or carte.lien in voulus:
+            m.noms.setdefault(cle, carte)
+        m.quantites[cle] = max(carte.quantite, m.quantites.get(cle, 0))
+        signature = (*cle, o.vendeur, o.etat, o.langue, o.reverse, o.prix)
+        if (o.etat in m.bonus and o.prix < PRIX_FACTICE and signature not in vues and o.vendeur.lower() not in exclus
+                and (o.verif or not defauts(o.commentaire))):
+            vues.add(signature)
+            m.groupes[cle].append(o)
+    for cle, groupe in m.groupes.items():
+        groupe.sort(key=lambda o: o.prix)
+        m.references[cle] = _reference([(o.vendeur, (o.prix + m.part) / m.bonus[o.etat], o.reverse) for o in groupe], cle[1])
+    return m
+
+
+def _reference(couts, reverse_exigee):
+    """Valeur d'une carte à état égal, d'après [(vendeur, coût ramené à une PO, Reverse ?)] ; None sans trois vendeurs."""
+    tous, normales = {}, {}
+    for vendeur, c, reverse in couts:
+        for prix in (tous,) if reverse else (tous, normales):
+            prix[vendeur] = min(c, prix.get(vendeur, c))
+    tous, normales = sorted(tous.values()), sorted(normales.values())
+    if len(tous) < 3:
+        return None
+    if not reverse_exigee and len(normales) > 1:                       # des Reverse chères ne donnent pas de valeur à une normale
+        return min(tous[2], normales[2] if len(normales) > 2 else normales[1])
+    return tous[2]
+
+
+def _trop_chere(o, groupe, part, fois):
+    ailleurs = min((p.prix for p in groupe if p.vendeur != o.vendeur), default=None)
+    return bool(fois and ailleurs is not None and o.prix + part > fois * (ailleurs + part) + 1e-9)
+
+
+def _vraie_affaire(prix, valeur, reglages):
+    return valeur - prix >= max(reglages.ecart, valeur * reglages.affaire / 100) - 1e-9
+
+
+# ---------------------------------------------------------------- historique et nouveautés
+
+def _lire_historique():
+    """(relevés {lien: [dates]}, offres {lien: [(vendeur, état, langue, reverse, prix, début, fin)]})"""
+    releves, offres = defaultdict(list), defaultdict(list)
+    if HISTORIQUE.exists():
+        try:
+            with contextlib.closing(sqlite3.connect(HISTORIQUE, timeout=10)) as base:
+                for lien, date in base.execute("SELECT lien, date FROM releves ORDER BY date"):
+                    releves[lien].append(date)
+                for lien, *x in base.execute("SELECT lien, vendeur, etat, langue, reverse, prix, debut, fin FROM offres ORDER BY debut"):
+                    offres[lien].append((*x[:3], bool(x[3]), *x[4:]))
+        except sqlite3.Error as e:             # sans historique, les colis se calculent quand même
+            print(f"Historique des prix illisible : {e}")
+            return defaultdict(list), defaultdict(list)
+    return releves, offres
+
+
+def _depart(dates, jours):
+    """Relevé auquel comparer le dernier : le précédent, ou celui d'il y a « jours ». None s'il n'y en a qu'un."""
+    if len(dates) < 2:
+        return None
+    if not jours:
+        return dates[-2]
+    limite = (datetime.now() - timedelta(days=jours)).strftime("%Y-%m-%d %H:%M")
+    return max((d for d in dates[:-1] if d <= limite), default=dates[0])
+
+
+def evolution(o, lien, historique, jours=0):
+    """
+    Ce qui a changé pour cette offre : ("nouvelle", None, date), ("baisse" ou "hausse", ancien prix, date), ou None.
+    """
+    releves, offres = historique
+    depart = _depart(releves.get(lien, []), jours)
+    if not depart:
+        return None
+    etat = o.verif if o.verif in ETATS else o.etat                     # l'historique connaît l'état annoncé
+    memes = [x for x in offres[lien] if x[:4] == (o.vendeur, etat, o.langue, o.reverse)]
+    actuelle = next((x for x in memes if abs(x[4] - o.prix) < 0.005 and x[6] is None), None)
+    if not actuelle or actuelle[5] <= depart:
+        return None
+    # un exemplaire semblable, présent au départ et parti depuis : c'est le même, à un autre prix
+    avant = [x[4] for x in memes if x[5] <= depart and x[6] and x[6] > depart]
+    if avant:
+        ancien = min(avant, key=lambda p: abs(p - o.prix))
+        return "baisse" if o.prix < ancien else "hausse", ancien, actuelle[5]
+    return "nouvelle", None, actuelle[5]
+
+
+def nouveautes(config, reglages, jours=0):
+    """
+    Ce qui a changé depuis le relevé précédent (jours = 0) ou depuis « jours » : les affaires apparues ou dont le
+    prix a baissé, les affaires parties, et les cartes dont la valeur a bougé.
+    """
+    m, historique = _marche(config, reglages), _lire_historique()
+    releves, passees = historique
+    affaires, parties, tendances, comparees = [], [], [], 0
+    liens = defaultdict(list)
+    for cle, carte in m.noms.items():
+        liens[carte.lien].append(cle)
+    for lien, cles in liens.items():
+        depart = _depart(releves.get(lien, []), jours)
+        if not depart:
+            continue
+        comparees += 1
+        cle, carte = cles[0], m.noms[cles[0]]
+        r, groupe = m.references.get(cle), m.groupes[cle]
+        for o in groupe:
+            if not r or m.cartes[o.carte].lien != lien:
+                continue
+            valeur, e = r * m.bonus[o.etat], evolution(o, lien, historique, jours)
+            if e and e[0] != "hausse" and _vraie_affaire(o.prix, valeur, reglages) and not _trop_chere(o, groupe, m.part, reglages.fois):
+                affaires.append({
+                    "carte": carte.nom, "lien": lien, "vendeur": o.vendeur, "ventes": VENTES.get(o.vendeur.lower(), ""),
+                    "nouveau": o.vendeur.lower() in NOUVEAUX_VENDEURS, "etat": o.etat, "langue": o.langue, "reverse": o.reverse,
+                    "prix": o.prix, "valeur": round(valeur, 2), "type": e[0], "avant": e[1], "date": e[2],
+                    "commentaire": o.commentaire, "verif": o.verif,
+                    "ailleurs": [[p.prix, p.etat, p.reverse] for p in groupe if p.vendeur != o.vendeur][:4]})
+        # la carte telle qu'elle était au départ
+        alors = [x for x in passees[lien] if x[5] <= depart and (x[6] is None or x[6] > depart) and x[1] in m.bonus and x[4] < PRIX_FACTICE]
+        r0 = _reference([(v, (p + m.part) / m.bonus[e], rev) for v, e, _, rev, p, *_ in alors], cle[1])
+        if r0:
+            encore = {(o.vendeur, o.verif if o.verif in ETATS else o.etat, o.langue, o.reverse) for o in groupe}
+            for v, e, langue, rev, p, debut, fin in alors:
+                valeur = r0 * m.bonus[e]
+                if fin and (v, e, langue, rev) not in encore and _vraie_affaire(p, valeur, reglages):
+                    parties.append({"carte": carte.nom, "lien": lien, "vendeur": v, "etat": e, "reverse": rev, "prix": p,
+                                    "valeur": round(valeur, 2), "debut": debut, "fin": fin})
+        if r and r0 and abs(r - r0) >= max(0.3, 0.1 * r0):
+            tendances.append({"carte": carte.nom, "lien": lien, "avant": round(max(0, r0 - m.part), 2), "apres": round(max(0, r - m.part), 2),
+                              "pct": round(100 * (r / r0 - 1)), "depuis": depart})
+    dates = [d for lien in liens for d in releves.get(lien, [])]
+    return {"affaires": sorted(affaires, key=lambda a: a["prix"] - a["valeur"]), "parties": sorted(parties, key=lambda a: a["prix"] - a["valeur"]),
+            "tendances": sorted(tendances, key=lambda t: t["pct"]), "comparees": comparees, "cartes": len(liens),
+            "premier": min(dates, default=None), "dernier": max(dates, default=None)}
+
+
+def historique_carte(lien):
+    """Le prix le plus bas de chaque état à chaque relevé de cette carte : {"dates": [...], "series": [{etat, reverse, prix: [...]}]}"""
+    releves, offres = _lire_historique()
+    dates, series = releves.get(lien, []), []
+    for reverse in (False, True):
+        for etat in ETATS:
+            memes = [x for x in offres[lien] if x[1] == etat and x[3] == reverse and x[4] < PRIX_FACTICE]
+            if memes:
+                series.append({"etat": etat, "reverse": reverse, "prix": [
+                    min((x[4] for x in memes if x[5] <= d and (x[6] is None or x[6] > d)), default=None) for d in dates]})
+    return {"dates": dates, "series": series}
+
+
 def colis(config, reglages, limite_s=30):
     """
     Les colis qui valent le coup aujourd'hui, et les cartes à attendre avec leur prix cible.
@@ -789,36 +953,9 @@ def colis(config, reglages, limite_s=30):
     chaque colis contient au moins une vraie affaire. Les filtres (prix, états, Reverse) limitent ce qu'on achète, pas
     les prix qui servent de référence. Un colis gardé reste tel quel : le calcul s'adapte autour, budget compris.
     """
-    cartes, offres, _, _ = preparer(config)
-    voulus, exclus = config.cartes and set(config.cartes), {v.lower() for v in config.exclus}
-    bonus, frais = dict(reglages.bonus), lire_frais()
-    part = round(min(c for _, _, _, c in frais) / max(1, reglages.par_colis), 2)
-    groupes, vues, noms, quantites = defaultdict(list), set(), {}, {}     # noms : cartes cherchées ici
-    for o in offres:
-        carte = cartes[o.carte]
-        # la même carte suivie dans deux listes ne compte qu'une fois, sauf si l'une exige la Reverse
-        cle = carte.lien.split("?")[0], bool(re.search(r"isReverseHolo=Y", carte.lien, re.I))
-        if voulus is None or carte.lien in voulus:
-            noms.setdefault(cle, carte)
-        quantites[cle] = max(carte.quantite, quantites.get(cle, 0))
-        signature = (*cle, o.vendeur, o.etat, o.langue, o.reverse, o.prix)
-        if (o.etat in bonus and o.prix < PRIX_FACTICE and signature not in vues and o.vendeur.lower() not in exclus
-                and (o.verif or not defauts(o.commentaire))):
-            vues.add(signature)
-            groupes[cle].append(o)
-
-    references, utiles = {}, []                # utiles : (offre, clé, valeur, vraie affaire ?)
-    for cle, groupe in groupes.items():
-        groupe.sort(key=lambda o: o.prix)
-        tous, normales = {}, {}
-        for o in groupe:
-            c = (o.prix + part) / bonus[o.etat]
-            for couts in (tous,) if o.reverse else (tous, normales):
-                couts[o.vendeur] = min(c, couts.get(o.vendeur, c))
-        tous, normales = sorted(tous.values()), sorted(normales.values())
-        references[cle] = tous[2] if len(tous) > 2 else None
-        if references[cle] and not cle[1] and len(normales) > 1:      # des Reverse chères ne donnent pas de valeur à une normale
-            references[cle] = min(references[cle], normales[2] if len(normales) > 2 else normales[1])
+    m, historique, utiles = _marche(config, reglages), _lire_historique(), []      # utiles : (offre, clé, valeur, vraie affaire ?)
+    cartes, offres, bonus, frais, part = m.cartes, m.offres, m.bonus, m.frais, m.part
+    groupes, noms, quantites, references = m.groupes, m.noms, m.quantites, m.references
     gardes, restantes = _colis_gardes(reglages.gardes, cartes, offres, references, bonus, frais, quantites)
     figes = {c["nom"] for c in gardes}
     for cle, groupe in groupes.items():
@@ -826,14 +963,13 @@ def colis(config, reglages, limite_s=30):
             continue
         for o in groupe:
             valeur = references[cle] * bonus[o.etat]
-            ailleurs = min((p.prix for p in groupe if p.vendeur != o.vendeur), default=None)
             if (o.vendeur in figes or reglages.etats and o.etat not in reglages.etats or o.prix < reglages.prix_min
                     or reglages.reverses and o.reverse != (reglages.reverses == "seules")
                     or valeur - o.prix < max(0.01, o.prix * reglages.complement / 100) or reglages.prix_max and o.prix > reglages.prix_max
                     or config.sans_nouveaux and o.vendeur.lower() in NOUVEAUX_VENDEURS
-                    or reglages.fois and ailleurs is not None and o.prix + part > reglages.fois * (ailleurs + part) + 1e-9):
+                    or _trop_chere(o, groupe, part, reglages.fois)):
                 continue
-            utiles.append((o, cle, valeur, valeur - o.prix >= max(reglages.ecart, valeur * reglages.affaire / 100) - 1e-9))
+            utiles.append((o, cle, valeur, _vraie_affaire(o.prix, valeur, reglages)))
 
     depense = sum(c["prix"] + c["port"] for c in gardes)
     reste = replace(reglages, budget=reglages.budget and max(0.01, reglages.budget - depense),
@@ -851,6 +987,8 @@ def colis(config, reglages, limite_s=30):
     for c in gardes + resultat:
         for x in c["lignes"]:
             x["ailleurs"] = [[p.prix, p.etat, p.reverse] for p in groupes[x["cle"]] if p.vendeur != c["nom"]][:4]
+            e = evolution(SimpleNamespace(vendeur=c["nom"], **{k: x[k] for k in ("etat", "langue", "reverse", "prix", "verif")}), x["lien"], historique)
+            x["evolution"] = e and list(e)
             del x["cle"]
     prises = {cle for lignes in choisis.values() for _, cle, *_ in lignes}
     bonnes = {cle for _, cle, _, vraie in utiles if vraie}

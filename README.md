@@ -23,8 +23,9 @@ La seconde commande se lance dans le dossier du projet. Double-clique ensuite su
 1. **Listes et relevé** : ajoute le lien d'une ou plusieurs listes Wants, puis lance le relevé. Cardmarket s'ouvre dans ton navigateur ; connecte-toi si besoin. Reste devant l'écran pour la première carte ; la suite se fait en arrière-plan, et une notification te prévient s'il faut revenir.
 2. **Panier** : choisis les cartes et le mode de suivi. Le calcul donne l'achat le moins cher, frais de port compris.
 3. **Colis à prendre** : choisit les colis qui valent le coup aujourd'hui, port compris, et donne un prix cible aux cartes à attendre.
-4. **Bonnes affaires** : cherche les prix qui décrochent du marché, compare les vendeurs d'une carte et donne un avis sur leurs autres cartes.
-5. **Vendeurs** et **Frais de port** : corrige les nouveaux vendeurs et la grille des tarifs.
+4. **Nouveautés** : ce qui a changé entre deux relevés (affaires apparues, prix baissés, offres parties) et l'historique des prix de chaque carte.
+5. **Bonnes affaires** : cherche les prix qui décrochent du marché, compare les vendeurs d'une carte et donne un avis sur leurs autres cartes.
+6. **Vendeurs** et **Frais de port** : corrige les nouveaux vendeurs et la grille des tarifs.
 
 Après une photo ou un message du vendeur, le menu « Corriger » écarte une offre, rectifie son état ou le confirme. La correction vaut dans tous les modules et reste après un nouveau relevé.
 

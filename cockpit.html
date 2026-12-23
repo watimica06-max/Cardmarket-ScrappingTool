@@ -89,6 +89,7 @@ select.corriger{max-width:8.5rem;padding:.2rem .4rem}
   <nav id="nav" aria-label="Modules">
     <button data-vue="panier">Panier</button>
     <button data-vue="colis">Colis à prendre</button>
+    <button data-vue="nouveautes">Nouveautés</button>
     <button data-vue="affaires">Bonnes affaires</button>
     <button data-vue="releve">Listes et relevé</button>
     <button data-vue="vendeurs">Vendeurs</button>
@@ -182,6 +183,16 @@ select.corriger{max-width:8.5rem;padding:.2rem .4rem}
   </form>
   <div id="zone-colis" aria-live="polite"></div>
   <div id="zone-corrections"></div>
+</section>
+
+<section id="vue-nouveautes" hidden>
+  <div class="bloc">
+    <h2>Nouveautés</h2>
+    <p class="doux">Ce qui a changé entre tes relevés, jugé avec les réglages de « Colis à prendre ».</p>
+    <div class="rang"><label>Comparer au <select id="n-jours"><option value="0">relevé précédent de chaque carte</option><option value="7">prix d'il y a 7 jours</option><option value="30">prix d'il y a 30 jours</option><option value="90">prix d'il y a 90 jours</option></select></label><span id="n-info" class="doux petit" role="status"></span></div>
+  </div>
+  <div id="zone-historique"></div>
+  <div id="zone-nouveautes" aria-live="polite"></div>
 </section>
 
 <section id="vue-affaires" hidden>
@@ -338,7 +349,7 @@ let ignorees = new Set(lire("sans-releve", []));   // listes décochées dans le
 let ajouts = new Map();                            // carte complémentaire cochée -> vendeur
 
 /* ---------- navigation */
-const vues = {panier: null, colis: () => montrerColis(), affaires: () => montrerAffaires(), releve: null, vendeurs: () => chargerVendeurs(), frais: () => chargerFrais()};
+const vues = {panier: null, colis: () => montrerColis(), nouveautes: () => montrerNouveautes(), affaires: () => montrerAffaires(), releve: null, vendeurs: () => chargerVendeurs(), frais: () => chargerFrais()};
 function aller(vue) {
   if (!(vue in vues)) vue = "panier";
   for (const v in vues) $("#vue-" + v).hidden = v !== vue;
@@ -551,7 +562,7 @@ function changer() {
   if (!$("#vue-affaires").hidden) tenter(montrerAffaires)();
   $("#nb-cartes").textContent = `${choisies().length} sur ${proposees().length}`;
   resultats = {}; dessinerExclus(); dessinerModes(); dessinerResultat();
-  if ($("#vue-colis").hidden) resColis = null;                 // vendeurs exclus, suivi : le module Colis en dépend
+  if ($("#vue-colis").hidden) resColis = resNouv = null;                 // vendeurs exclus, suivi : le module Colis en dépend
   clearTimeout(attente); attente = setTimeout(calculer, 600);
 }
 async function calculer() {
@@ -592,7 +603,9 @@ async function chargerEtat() {
   dessinerListes(); dessinerActives();
   dessinerCartes();
   if (etat.cartes.length) changer(); else resultats = {};
-  resColis = null; if (!$("#vue-colis").hidden) await montrerColis();
+  resColis = resNouv = null;
+  if (!$("#vue-colis").hidden) await montrerColis();
+  if (!$("#vue-nouveautes").hidden) await montrerNouveautes();
 }
 
 /* ---------- relevé */
@@ -743,8 +756,9 @@ async function corriger(x, avis) {
   corrections = (await api("correction", {vendeur: x.vendeur, nom: x.nom, lien: x.lien, etat: x.etat, langue: x.langue, reverse: x.reverse, prix: x.prix, avis})).corrections;
   dire(avis ? `${x.nom} chez ${x.vendeur} : ${TEXTE_AVIS(avis)}. Je recalcule.` : "Correction annulée. Je recalcule.");
   const vue = Object.keys(vues).find(v => !$("#vue-" + v).hidden), avaitMarche = !!marche;
-  resColis = marche = null; resultats = {};                    // chaque module se recalcule quand on y revient
+  resColis = resNouv = marche = null; resultats = {};          // chaque module se recalcule quand on y revient
   if (vue === "colis") await chercherColis();
+  else if (vue === "nouveautes") await montrerNouveautes();
   else if (vue === "affaires" && avaitMarche) await chercherAffaires(true);
   else if (vue === "panier") changer();
   dessinerCorrections();
@@ -799,20 +813,26 @@ async function montrerColis() {
   corrections = (await api("corrections")).corrections; dessinerCorrections(); dessinerColis();
   if (!resColis && etat.cartes.some(c => c.releve)) await chercherColis();
 }
+function demandeColis() {
+  const listes = etat.listes.filter(l => !reglagesK.listes.length || reglagesK.listes.includes(l.cle));
+  return {...reglagesK, gardes, cartes: [...contenu(listes).keys()].filter(l => !sansAchat.has(chemin(l))), suivi: reglages.suivi, ventes_nouveau: reglages.ventes_nouveau,
+    sans_nouveaux: reglages.sans_nouveaux || !reglagesK.nouveaux, exclus: reglages.exclus};
+}
 async function chercherColis() {
   clearTimeout(attenteCalcul); oublierHier();
-  const moi = ++tourColis, listes = etat.listes.filter(l => !reglagesK.listes.length || reglagesK.listes.includes(l.cle));
-  const cartes = [...contenu(listes).keys()].filter(l => !sansAchat.has(chemin(l)));
+  const moi = ++tourColis; resNouv = null;                     // les nouveautés suivent les mêmes réglages
   $("#k-info").textContent = "Calcul en cours…"; $("#zone-colis").classList.add("fige");
   try {
-    const r = await api("colis", {...reglagesK, gardes, cartes, suivi: reglages.suivi, ventes_nouveau: reglages.ventes_nouveau, sans_nouveaux: reglages.sans_nouveaux || !reglagesK.nouveaux, exclus: reglages.exclus});
+    const r = await api("colis", demandeColis());
     if (moi !== tourColis) return;                             // une demande plus récente est partie
     resColis = r; dessinerColis();
   } finally { if (moi === tourColis) { $("#k-info").textContent = ""; $("#zone-colis").classList.remove("fige"); } }
 }
 $("#reglages-colis").onsubmit = e => { e.preventDefault(); tenter(chercherColis)(); };
 /* Met une carte de côté : pour aujourd'hui, pour de bon, ou parce qu'elle est commandée. */
-function mettreDeCote(x, quoi) { sansAchat.set(chemin(x.lien), {nom: x.carte, quoi, date: aujourdhui()}); noterSansAchat(); return chercherColis(); }
+function mettreDeCote(x, quoi) { sansAchat.set(chemin(x.lien), {nom: x.carte, quoi, date: aujourdhui()}); noterSansAchat(); return recalculerAchats(); }
+/* Relance le calcul du module affiché ; l'autre se recalcule quand on y revient. */
+function recalculerAchats() { if (!$("#vue-nouveautes").hidden) { resColis = resNouv = null; return montrerNouveautes(); } return chercherColis(); }
 const menuCote = x => h("select", {className: "petit corriger", "aria-label": `Ne pas acheter ${x.carte}`, onchange: tenter(e => mettreDeCote(x, e.target.value))},
   [["", "Ne pas acheter…"], ["jour", "Pas aujourd'hui"], ["jamais", "Jamais"], ["commandee", "Je l'ai déjà"]].map(([v, t]) => h("option", {value: v}, t)));
 const noterGardes = () => { garder("colis-gardes", gardes); return chercherColis(); };
@@ -829,7 +849,9 @@ function commander(c) {
 function dessinerColis() {
   const zone = $("#zone-colis"), r = resColis;
   if (!r) return zone.replaceChildren(h("div", {className: "bloc doux"}, etat.cartes.some(c => c.releve) ? "Calcul en cours…" : "Relève d'abord une liste."));
-  const tri = {gain: (a, b) => b.gain - a.gain, pct: (a, b) => b.gain / b.valeur - a.gain / a.valeur, cartes: (a, b) => b.lignes.length - a.lignes.length || b.gain - a.gain, total: (a, b) => a.prix + a.port - b.prix - b.port}[triColis];
+  const neuves = c => c.lignes.filter(x => x.evolution && x.evolution[0] !== "hausse").length;
+  const tri = {gain: (a, b) => b.gain - a.gain, pct: (a, b) => b.gain / b.valeur - a.gain / a.valeur, cartes: (a, b) => b.lignes.length - a.lignes.length || b.gain - a.gain, total: (a, b) => a.prix + a.port - b.prix - b.port,
+    nouveau: (a, b) => neuves(b) - neuves(a) || b.gain - a.gain}[triColis];
   const tous = [...r.gardes, ...[...r.colis].sort(tri)], estGarde = c => r.gardes.includes(c), somme = f => tous.reduce((s, c) => s + f(c), 0), nb = somme(c => c.lignes.reduce((s, x) => s + x.quantite, 0));
   const autre = ([p, e, rev]) => `${e}${rev ? " Rev." : ""} ${p.toLocaleString("fr-FR", {minimumFractionDigits: 2})}`;
   const colis = c => h("div", {className: "bloc" + (estGarde(c) ? " garde" : "")},
@@ -847,14 +869,14 @@ function dessinerColis() {
     (c.disparues || []).length ? h("p", {className: "petit erreur"}, `Plus en vente ou écartée : ${c.disparues.join(", ")}. Le reste du colis est gardé.`) : "",
     (c.changees || []).length ? h("p", {className: "petit"}, h("span", {className: "puce attention"}, "prix changé"), ` ${c.changees.join(", ")}`) : "",
     h("div", {className: "defile"}, h("table", {}, entete(["Carte", ">Prix", ">Valeur", "Ailleurs (€)", ""]), h("tbody", {}, c.lignes.map(x => h("tr", {className: achetees.has(cleAchat(c, x)) ? "fait" : ""},
-      h("td", {}, lien(x.lien, x.carte), " ", h("span", {className: "puce"}, x.etat + (x.reverse ? " · Reverse" : "")), puceVerif(x.verif), x.affaire ? "" : h("span", {className: "doux petit"}, " complément"),
+      h("td", {}, lien(x.lien, x.carte), " ", h("span", {className: "puce"}, x.etat + (x.reverse ? " · Reverse" : "")), puceVerif(x.verif), puceEvolution(x.evolution), x.affaire ? "" : h("span", {className: "doux petit"}, " complément"),
         h("div", {className: "doux petit"}, `${nomsListes(x.lien)} · ${x.langue} · prix du ${x.releve.slice(0, 5)}`), mot({commentaire: x.commentaire, defauts: []})),
       h("td", {className: "n"}, x.quantite > 1 ? `${x.quantite} × ` : "", euros(x.prix)), h("td", {className: "n"}, euros(x.valeur), h("div", {className: "doux petit"}, signe(x.prix - x.valeur))),
       h("td", {className: "petit"}, x.ailleurs.map(autre).join(" · ")),
       h("td", {className: "n"}, menuCorriger({...x, nom: x.carte, vendeur: c.nom}), h("div", {style: "margin-top:.3rem"}, estGarde(c) ? h("button", {className: "lien petit", title: "La carte pourra être reprise chez un autre vendeur", onclick: tenter(() => retirerDuColis(c, x))}, "Retirer du colis") : menuCote(x)))))))),
     boutonRemplir(c.lignes.map(x => ({cle: cleAchat(c, x), nom: x.carte, lien: x.lien, vendeur: c.nom, etat: x.etat, langue: x.langue, reverse: x.reverse, prix: x.prix, quantite: x.quantite}))));
   const RAISON = {"sans repère": "moins de 3 vendeurs, pas de prix de référence", port: "une bonne offre existe, mais le port mange le gain, ou tes limites sont atteintes", prix: "prix alignés"};
-  const choixTri = h("select", {onchange: e => { triColis = e.target.value; dessinerColis(); }}, [["gain", "gain en €"], ["pct", "gain en %"], ["cartes", "nombre de cartes"], ["total", "prix du colis"]].map(([v, t]) => h("option", {value: v}, t)));
+  const choixTri = h("select", {onchange: e => { triColis = e.target.value; dessinerColis(); }}, [["gain", "gain en €"], ["pct", "gain en %"], ["cartes", "nombre de cartes"], ["total", "prix du colis"], ["nouveau", "nouveautés d'abord"]].map(([v, t]) => h("option", {value: v}, t)));
   choixTri.value = triColis;
   zone.replaceChildren(h("div", {className: "bloc"},
       h("div", {className: "rang"}, h("span", {className: "total"}, euros(somme(c => c.prix + c.port))), h("span", {}, `${pluriel(nb, "carte")} en ${tous.length} colis, dont ${euros(somme(c => c.port))} de port`),
@@ -876,6 +898,47 @@ function dessinerColis() {
       r.attente.length > attenteVue ? h("button", {onclick: () => { attenteVue += 100; dessinerColis(); }}, `Voir plus (encore ${r.attente.length - attenteVue})`) : ""));
 }
 let attenteOuverte = false;
+
+/* ---------- nouveautés et historique */
+let resNouv = null, joursN = +lire("nouveautes-jours", 0) || 0;
+$("#n-jours").value = joursN;
+$("#n-jours").onchange = e => { joursN = +e.target.value; garder("nouveautes-jours", joursN); resNouv = null; tenter(montrerNouveautes)(); };
+const jourMois = d => `${d.slice(8, 10)}/${d.slice(5, 7)}`, dateHeure = d => `${jourMois(d)} à ${d.slice(11, 16)}`;
+async function montrerNouveautes() {
+  if (!etat.modes.length) return;                              // page pas encore chargée : chargerEtat rappelle
+  if (!resNouv) { $("#n-info").textContent = "Calcul en cours…"; try { resNouv = await api("nouveautes", {...demandeColis(), jours: joursN}); } finally { $("#n-info").textContent = ""; } }
+  dessinerNouveautes();
+}
+const autrePrix = ([p, e, rev]) => `${e}${rev ? " Rev." : ""} ${p.toLocaleString("fr-FR", {minimumFractionDigits: 2})}`;
+const celluleN = (x, plus) => h("td", {}, lien(x.lien, x.carte), " ", x.etat ? h("span", {className: "puce"}, x.etat + (x.reverse ? " · Reverse" : "")) : "", x.verif !== undefined ? puceVerif(x.verif) : "",
+  h("div", {className: "doux petit"}, nomsListes(x.lien) + " · ", h("button", {className: "lien petit", onclick: tenter(() => montrerHistorique(x))}, "historique")), plus || "");
+const puceEvolution = e => !e ? "" : h("span", {className: "puce" + (e[0] === "hausse" ? " attention" : " avis oui"), style: "margin-left:.3rem", title: `Vue au relevé du ${dateHeure(e[2])}`}, e[0] === "nouvelle" ? "nouveau" : `${e[0]} : avant ${euros(e[1])}`);
+function dessinerNouveautes() {
+  const r = resNouv, zone = $("#zone-nouveautes");
+  if (!r.premier) return zone.replaceChildren(h("div", {className: "bloc doux"}, "L'historique est vide : fais un premier relevé."));
+  $("#n-info").textContent = `Historique du ${dateHeure(r.premier)} au ${dateHeure(r.dernier)}. ${r.comparees} carte${r.comparees > 1 ? "s" : ""} sur ${r.cartes} comparable${r.comparees > 1 ? "s" : ""}.`;
+  if (!r.comparees) return zone.replaceChildren(h("div", {className: "bloc"}, "Il faut au moins deux relevés d'une même carte pour voir ce qui change. Celui que tu as déjà sert de point de départ : les nouveautés apparaîtront après le prochain."));
+  const bloc = (titre, aide, liste, tete, ligne) => h("div", {className: "bloc"}, h("h2", {}, `${titre} (${liste.length})`), h("p", {className: "doux petit"}, aide),
+    liste.length ? h("div", {className: "defile"}, h("table", {}, entete(tete), h("tbody", {}, liste.slice(0, 60).map(ligne)))) : h("p", {}, "Rien sur cette période."), liste.length > 60 ? h("p", {className: "doux petit"}, `Les 60 premières sur ${liste.length}.`) : "");
+  zone.replaceChildren(
+    bloc("Affaires nouvelles", "Offres apparues, ou dont le prix a baissé, et nettement sous la valeur de la carte. Le port n'est pas compté : « Colis à prendre » dit si elles valent une commande.", r.affaires, ["Carte", "Vendeur", ">Prix", ">Valeur", "Ailleurs (€)", ""], x => h("tr", {},
+      celluleN(x, mot({commentaire: x.commentaire, defauts: []})), h("td", {}, x.vendeur, x.nouveau ? h("span", {className: "puce attention", style: "margin-left:.4rem"}, "nouveau vendeur") : ""),
+      h("td", {className: "n"}, euros(x.prix), h("div", {}, puceEvolution([x.type, x.avant, x.date]))), h("td", {className: "n"}, euros(x.valeur), h("div", {className: "doux petit"}, signe(x.prix - x.valeur))),
+      h("td", {className: "petit"}, x.ailleurs.map(autrePrix).join(" · ")), h("td", {className: "n"}, menuCorriger({...x, nom: x.carte}), h("div", {style: "margin-top:.3rem"}, menuCote(x))))),
+    bloc("Affaires parties", "Offres nettement sous la valeur qui ont disparu : vendues, ou retirées par le vendeur. Utile pour voir à quel prix les cartes partent.", r.parties, ["Carte", "Vendeur", ">Prix", ">Valeur", "Vue"], x => h("tr", {},
+      celluleN(x), h("td", {}, x.vendeur), h("td", {className: "n"}, euros(x.prix)), h("td", {className: "n"}, euros(x.valeur)), h("td", {className: "petit doux"}, `du ${jourMois(x.debut)}, partie le ${jourMois(x.fin)}`))),
+    bloc("Cartes dont la valeur bouge", "Valeur d'une PO, hors port, d'après le troisième vendeur le moins cher. Seuls les changements d'au moins 10 % sont affichés.", r.tendances, ["Carte", ">Avant", ">Maintenant", ">Évolution"], x => h("tr", {},
+      celluleN(x), h("td", {className: "n"}, euros(x.avant)), h("td", {className: "n"}, euros(x.apres)), h("td", {className: "n"}, h("span", {className: "puce" + (x.pct < 0 ? " avis oui" : " attention")}, `${x.pct > 0 ? "+" : "−"}${Math.abs(x.pct)} %`)))));
+}
+/* Le prix le plus bas de chaque état, relevé après relevé. */
+async function montrerHistorique(x) {
+  const r = await api("historique", {lien: x.lien}), n = Math.max(0, r.dates.length - 12), dates = r.dates.slice(n);
+  $("#zone-historique").replaceChildren(h("div", {className: "bloc"}, h("div", {className: "rang"}, h("h2", {style: "margin:0"}, `Historique de ${x.carte}`), h("button", {className: "pousse", onclick: () => $("#zone-historique").replaceChildren()}, "Fermer")),
+    h("p", {className: "doux petit"}, `Prix le plus bas de chaque état à chaque relevé, en €.${n ? " Les 12 derniers relevés." : ""}`),
+    h("div", {className: "defile"}, h("table", {}, entete(["État", ...dates.map(d => ">" + jourMois(d))]), h("tbody", {}, r.series.map(s => h("tr", {}, h("td", {}, s.etat + (s.reverse ? " Reverse" : "")),
+      s.prix.slice(n).map((p, i, l) => h("td", {className: "n"}, p === null ? "–" : p.toLocaleString("fr-FR", {minimumFractionDigits: 2}), i && p !== null && l[i - 1] !== null && Math.abs(p - l[i - 1]) > 0.005 ? (p < l[i - 1] ? " ↓" : " ↑") : "")))))))));
+  $("#zone-historique").scrollIntoView({block: "center"});
+}
 
 /* ---------- bonnes affaires */
 let marche = null, cleMarche = "", vendeurOuvert = null, combien = 50;

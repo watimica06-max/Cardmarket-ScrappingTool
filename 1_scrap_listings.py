@@ -44,12 +44,14 @@ Ensuite : python 2_optimiser_panier.py
 Installation : python -m pip install beautifulsoup4 lxml openpyxl
 """
 import argparse
+import contextlib
 import csv
 import ctypes
 import json
 import os
 import queue
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -73,6 +75,7 @@ FRAIS_CSV = DOSSIER / "frais_port.csv"
 DIAGNOSTIC = DOSSIER / "lecture_directe.log"     # différences entre lecture directe et Ctrl+S
 ILLISIBLE = DOSSIER / "offre_illisible.log"      # dernier exemple d'offre que le script n'a pas su lire
 DERNIERE_SOURCE = DOSSIER / "derniere_source.txt"
+HISTORIQUE = DOSSIER / "historique.db"            # durée de vie de chaque offre, relevé après relevé
 LISTES = DOSSIER / "listes.json"                  # les listes suivies et leurs cartes
 COLONNES = ["Carte", "Quantité voulue", "Vendeur", "Etat", "Langue", "Reverse", "Prix", "Stock",
             "Conforme", "Suivi seul", "Ventes", "Commentaire", "Coupé", "Relevé le", "Lien"]
@@ -691,6 +694,59 @@ def lire_listings():
         for ligne in csv.DictReader(lire_texte(LISTINGS), delimiter=";"):
             listings.setdefault(ligne.get("Lien"), []).append(ligne)
     return listings
+
+
+# ---------------------------------------------------------------- historique des prix
+
+"""
+Panier/historique.db garde la durée de vie de chaque offre : « debut » est le premier relevé où elle est vue, « vu » le
+dernier, « fin » celui où elle a disparu (vendue ou retirée). Un prix changé termine une offre et en commence une autre.
+Un relevé où rien ne bouge n'ajoute donc presque rien au fichier.
+"""
+
+
+def date_iso(texte):
+    """« 23/12/2026 04:50 » -> « 2026-12-23 04:50 », qui se trie comme un texte."""
+    return datetime.strptime(texte, FORMAT_DATE).strftime("%Y-%m-%d %H:%M")
+
+
+def noter_historique(listings):
+    """
+    Ajoute à l'historique les relevés de {lien: lignes} qui n'y sont pas encore. Un problème ici n'arrête jamais un
+    relevé : il est seulement signalé.
+    """
+    try:
+        with contextlib.closing(sqlite3.connect(HISTORIQUE, timeout=10)) as base, base:
+            base.executescript("""
+                CREATE TABLE IF NOT EXISTS releves (lien TEXT, date TEXT, PRIMARY KEY (lien, date)) WITHOUT ROWID;
+                CREATE TABLE IF NOT EXISTS offres (lien TEXT, vendeur TEXT, etat TEXT, langue TEXT, reverse INTEGER, prix REAL,
+                    stock INTEGER, debut TEXT, vu TEXT, fin TEXT);
+                CREATE INDEX IF NOT EXISTS par_lien ON offres (lien, fin);""")
+            derniers = dict(base.execute("SELECT lien, MAX(date) FROM releves GROUP BY lien"))
+            for lien, lignes in listings.items():
+                if not lignes or not lignes[0].get("Relevé le"):
+                    continue
+                date = date_iso(lignes[0]["Relevé le"])
+                if date <= derniers.get(lien, ""):
+                    continue
+                vues = Counter()
+                for x in lignes:
+                    if x.get("Vendeur"):
+                        vues[x["Vendeur"], x["Etat"], x["Langue"], int(x["Reverse"] == "oui"), prix_en_nombre(x["Prix"])] += int(x["Stock"] or 1)
+                # une lecture arrêtée avant la fin ne dit rien des offres plus chères
+                limite = max((c[4] for c in vues), default=0) if lignes[0].get("Coupé") == "oui" else float("inf")
+                for n, *cle in base.execute("SELECT rowid, vendeur, etat, langue, reverse, prix FROM offres WHERE lien = ? AND fin IS NULL",
+                                            (lien,)).fetchall():
+                    stock = vues.pop(tuple(cle), None)
+                    if stock:
+                        base.execute("UPDATE offres SET vu = ?, stock = ? WHERE rowid = ?", (date, stock, n))
+                    elif cle[4] <= limite:
+                        base.execute("UPDATE offres SET fin = ? WHERE rowid = ?", (date, n))
+                base.executemany("INSERT INTO offres VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)",
+                                 [(lien, *cle, stock, date, date) for cle, stock in vues.items()])
+                base.execute("INSERT INTO releves VALUES (?, ?)", (lien, date))
+    except (sqlite3.Error, OSError, ValueError) as e:
+        print(f"  ! Historique des prix non mis à jour : {e}")
 
 
 def ecrire_listings(listings):
@@ -1776,6 +1832,7 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
         coupee = coupees.get(cible.url, not complet)
         listings[cible.url] = [{**x, "Coupé": "oui" if coupee else "non"} for x in lignes]
         ecrire_listings(listings)
+        noter_historique({cible.url: listings[cible.url]})
         faites.add(cible.url)
         offres = [x for x in lignes if x["Vendeur"]]
         bonnes = sum(x["Conforme"] == "oui" for x in offres)
@@ -2041,6 +2098,7 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
         entieres |= cartes_entieres(listes)
         souhaits += [replace(s, quantite=voulues[s.url]) for s in toutes_cartes.values()]
         anciens = lire_listings()
+        noter_historique(anciens)              # les prix d'avant, s'ils n'y sont pas déjà
         for s in souhaits:
             avant = [{**x, "Quantité voulue": s.quantite} for x in anciens.get(s.url, [])]
             # l'ancien relevé reste en place jusqu'au nouveau : un arrêt en route ne fait rien perdre
