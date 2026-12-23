@@ -1,0 +1,581 @@
+# -*- coding: utf-8 -*-
+"""
+Cockpit : pilote le relevé (script 1) et l'optimiseur (script 2) depuis le navigateur.
+
+  double-clic sur Cardmarket.bat
+  python cockpit.py [--port 8770] [--sans-navigateur]
+
+Le serveur n'écoute que sur ce PC (127.0.0.1). Il s'arrête avec le bouton « Quitter », ou seul après
+deux heures sans page ouverte. Erreurs éventuelles : Panier/cockpit.log
+
+Le titre de la page ne doit pas contenir « Cardmarket » : l'automate du script 1 la prendrait pour
+une fiche à enregistrer et à fermer.
+"""
+import argparse
+import importlib.util
+import json
+import re
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import urllib.request
+import webbrowser
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from itertools import count
+from pathlib import Path
+
+RACINE = Path(__file__).resolve().parent
+DOSSIER = RACINE / "Panier"
+PORT = 8770
+INACTIVITE = 2 * 3600          # secondes sans requête avant l'arrêt du serveur
+LIMITE_CALCUL = 60             # secondes au maximum par calcul de panier
+_numeros = count(1)
+
+
+def version():
+    """Change dès que le programme est modifié : le cockpit déjà ouvert sait alors qu'il doit redémarrer."""
+    return ",".join(str((RACINE / f).stat().st_mtime_ns) for f in ("cockpit.py", "1_scrap_listings.py"))
+
+
+VERSION = version()
+
+
+class Erreur(Exception):
+    """Message à montrer tel quel dans la page."""
+
+
+def charger(fichier):
+    """Charge un script comme module neuf : chaque calcul a ainsi ses propres réglages."""
+    nom = f"module_{next(_numeros)}"
+    spec = importlib.util.spec_from_file_location(nom, RACINE / fichier)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[nom] = module                  # demandé par les dataclasses
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        del sys.modules[nom]
+    return module
+
+
+scrap = charger("1_scrap_listings.py")
+
+
+# ---------------------------------------------------------------- relevé
+
+class Sortie:
+    """Remplace sys.stdout : ce qu'écrit le relevé va dans son journal, le reste où il allait."""
+
+    def __init__(self, origine):
+        self.origine, self.fils = origine, {}
+
+    def write(self, texte):
+        cible = self.fils.get(threading.get_ident())
+        if cible:
+            cible(texte)
+        elif self.origine:
+            self.origine.write(texte)
+        return len(texte)
+
+    def flush(self):
+        if self.origine:
+            self.origine.flush()
+
+
+class Connexion:
+    """Lien entre le relevé qui attend la connexion et le bouton « Je suis connecté »."""
+
+    def __init__(self):
+        self.attend, self.confirmee = False, threading.Event()
+        self.faite = self.confirmee.is_set
+
+
+class Releve:
+    """Le travail en cours dans le navigateur, un seul à la fois : un relevé, ou l'ajout au panier Cardmarket."""
+
+    def __init__(self, sortie):
+        self.sortie, self.verrou, self.connexion = sortie, threading.Lock(), Connexion()
+        self.fil, self.stop = None, threading.Event()
+        self.lignes, self.reste, self.fait, self.total, self.reussi = [], "", 0, 0, None
+        self.genre, self.numero, self.ajouts = "releve", 0, []
+
+    @property
+    def en_cours(self):
+        return bool(self.fil and self.fil.is_alive())
+
+    def ecrire(self, texte):
+        *lignes, self.reste = (self.reste + texte).split("\n")
+        for x in lignes:
+            m = re.match(r"\[(\d+)/(\d+)\]", x)
+            if m:
+                self.fait, self.total = int(m.group(1)) - 1, int(m.group(2))
+            if x.strip():
+                self.lignes.append(x)
+
+    def lancer(self, genre, travail):
+        """travail(automate) fait le travail et renvoie vrai s'il est complet."""
+        with self.verrou:
+            if self.en_cours:
+                raise Erreur("Un relevé ou un ajout au panier est déjà en cours.")
+            self.stop.clear()
+            self.connexion = Connexion()
+            self.lignes, self.reste, self.fait, self.total, self.reussi = [], "", 0, 0, None
+            self.genre, self.numero, self.ajouts = genre, int(time.time() * 1000), []
+            self.fil = threading.Thread(target=self._travailler, args=(travail,), daemon=True)
+            self.fil.start()
+
+    def relever(self, sources, tout, manuel):
+        self.lancer("releve", lambda automate: scrap.scraper(
+            sources, tout, Path.home() / "Downloads", attente=0, automate=None if manuel else automate,
+            arret=self.stop.is_set, connexion=self.connexion))
+
+    def remplir(self, articles):
+        def suivi(article, fait, message):
+            self.ajouts.append({"cle": article.cle, "nom": article.nom, "vendeur": article.vendeur,
+                                "fait": fait, "voulu": article.quantite, "message": message})
+        self.lancer("panier", lambda automate: scrap.remplir_panier(
+            articles, automate, self.stop.is_set, self.connexion, suivi))
+
+    def _travailler(self, travail):
+        moi = threading.get_ident()
+        self.sortie.fils[moi] = self.ecrire
+        try:
+            self.reussi = travail(scrap.Automate(scrap.Windows()) if sys.platform == "win32" else None)
+            if self.reussi:
+                self.fait = self.total
+        except Exception as e:
+            self.reussi = False
+            self.ecrire(f"! Erreur : {e}\n")
+            noter(traceback.format_exc())
+        finally:
+            self.ecrire("\n")
+            del self.sortie.fils[moi]
+
+    def etat(self, depuis=0):
+        return {"en_cours": self.en_cours, "arret": self.stop.is_set() and self.en_cours,
+                "connexion": self.en_cours and self.connexion.attend, "fait": self.fait,
+                "genre": self.genre, "numero": self.numero, "ajouts": self.ajouts,
+                "total": self.total, "reussi": self.reussi, "lignes": self.lignes[depuis:], "n": len(self.lignes)}
+
+
+def noter(texte):
+    with (DOSSIER / "cockpit.log").open("a", encoding="utf-8") as f:
+        f.write(f"--- {datetime.now():%d/%m/%Y %H:%M:%S}\n{texte}\n")
+
+
+def choisir_chemin(genre):
+    """Fenêtre de choix de Windows, dans un processus à part (tkinter n'aime pas les fils d'exécution)."""
+    fait = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--choisir", genre],
+                          stdout=subprocess.PIPE, stdin=subprocess.DEVNULL,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return fait.stdout.decode("utf-8").strip()
+
+
+# ---------------------------------------------------------------- données
+
+class Cockpit:
+    def __init__(self, sortie):
+        self.releve = Releve(sortie)
+        self.ecriture = threading.Lock()
+        self.calculs = threading.Semaphore(2)  # calculs simultanés
+        self.demande = 0                       # dernière demande de calcul reçue
+        self.cache = {}
+
+    def etat(self):
+        listes, listings, cartes = scrap.lire_listes(), scrap.lire_listings(), []
+        noms = {c["lien"]: c["nom"] for x in listes.values() for c in x["cartes"] or []}
+        entieres = scrap.cartes_entieres(listes)
+        for lien, nom in noms.items():
+            lignes = listings.get(lien) or [{}]
+            prix = [float(x["Prix"].replace(",", ".")) for x in lignes
+                    if x.get("Vendeur") and x["Conforme"].strip().lower() == "oui"]
+            cartes.append({
+                "lien": lien, "nom": nom, "offres": len(prix), "prix": min(prix) if prix else None,
+                "releve": lignes[0].get("Relevé le") or "", "recente": scrap.a_jour(lignes, lien in entieres)})
+        optimiseur = charger("2_optimiser_panier.py")
+        return {
+            "cartes": cartes,
+            "listes": [{"cle": cle, "nom": x["nom"], "source": x["source"], "wants": bool(scrap.id_wants(x["source"])),
+                        "tout_lire": scrap.tout_lire(x),
+                        "cartes": None if x["cartes"] is None else [[c["lien"], c["quantite"]] for c in x["cartes"]]}
+                       for cle, x in listes.items()],
+            "modes": [{"cle": k, "nom": v[0], "aide": v[1]} for k, v in optimiseur.MODES.items()],
+            "ventes_nouveau": optimiseur.VENTES_NOUVEAU, "perime": version() != VERSION,
+            "lettre": scrap.prix_lettre(),
+        }
+
+    def ajouter_liste(self, corps):
+        """Ajoute une liste. Un fichier est lu tout de suite, une liste Wants au moment du relevé."""
+        try:
+            source, cartes = scrap.verifier_source(str(corps.get("source") or "")), None
+            if not scrap.id_wants(source):
+                cartes = scrap.lire_source(Path(source))[0]
+        except Exception as e:
+            raise Erreur(f"Source illisible : {e}")
+        if cartes == []:
+            raise Erreur("Aucune URL de carte à l'unité trouvée dans cette source.")
+        cle = scrap.cle_liste(source)
+        if cle in scrap.lire_listes():
+            raise Erreur("Cette liste est déjà dans le cockpit.")
+        scrap.noter_liste(source, cartes)
+        return {"cle": cle, "cartes": None if cartes is None else len(cartes)}
+
+    def modifier_liste(self, corps):
+        """Renomme une liste, choisit les offres à y lire, ou la retire du cockpit."""
+        cle, nom = str(corps.get("cle") or ""), str(corps.get("nom") or "").strip()[:80]
+        if corps.get("retirer") and self.releve.en_cours:
+            raise Erreur("Attends la fin du relevé pour retirer une liste.")
+
+        def action(listes):
+            if cle not in listes:
+                raise Erreur("Cette liste n'est plus dans le cockpit.")
+            if corps.get("retirer"):
+                del listes[cle]
+            elif isinstance(corps.get("tout_lire"), bool):
+                listes[cle]["tout_lire"] = corps["tout_lire"]
+            elif nom:
+                listes[cle].update(nom=nom, nom_choisi=True)
+            else:
+                raise Erreur("Donne un nom à la liste.")
+        scrap.modifier_listes(action)
+        return {"ok": True}
+
+    def lancer_releve(self, corps):
+        listes = scrap.lire_listes()
+        sources = [listes[c]["source"] for c in corps.get("listes") or [] if c in listes]
+        if not sources:
+            raise Erreur("Coche au moins une liste.")
+        for s in sources:
+            try:
+                scrap.verifier_source(s)
+            except ValueError as e:
+                raise Erreur(str(e))
+        self.releve.relever(sources, bool(corps.get("tout")), bool(corps.get("manuel")))
+        return self.releve.etat()
+
+    def remplir_panier(self, corps):
+        """Ajoute les cartes choisies au panier Cardmarket, sans rien commander."""
+        if sys.platform != "win32":
+            raise Erreur("L'ajout automatique ne marche que sous Windows.")
+        articles = []
+        for a in corps.get("articles") or []:
+            try:
+                article = scrap.Article(str(a["cle"]), str(a["nom"]), str(a["lien"]), str(a["vendeur"]), str(a["etat"]),
+                                        str(a["langue"]), bool(a["reverse"]), float(a["prix"]), int(a["quantite"]))
+            except (KeyError, TypeError, ValueError):
+                raise Erreur("Carte illisible dans le panier.")
+            if (not re.match(r"https://www\.cardmarket\.com/\w\w/Pokemon/Products/Singles/[^/?#]+/[^/?#]+", article.url)
+                    or not re.fullmatch(r"[\w.\-]+", article.vendeur) or not 1 <= article.quantite <= 50):
+                raise Erreur(f"Carte refusée : {article.nom} chez {article.vendeur}")
+            articles.append(article)
+        if not articles:
+            raise Erreur("Aucune carte à ajouter.")
+        self.releve.remplir(articles)
+        return self.releve.etat()
+
+    def arreter_releve(self, corps):
+        self.releve.stop.set()
+        return self.releve.etat()
+
+    def confirmer_connexion(self, corps):
+        self.releve.connexion.confirmee.set()
+        return self.releve.etat()
+
+    def parcourir(self, corps):
+        return {"chemin": choisir_chemin("dossier" if corps.get("genre") == "dossier" else "fichier")}
+
+    def panier(self, corps):
+        """Calcule une configuration. « tour » identifie la demande : une plus récente rend l'ancienne inutile."""
+        tour = int(corps.get("tour") or 0)
+        self.demande = max(self.demande, tour)
+        def paires(nom):
+            return tuple(sorted((str(lien), max(1, int(q))) for lien, q in corps.get(nom) or []))
+        cartes = paires("cartes")
+        reglages = dict(
+            suivi=str(corps.get("suivi") or "prudent"),
+            ventes_nouveau=max(0, int(corps.get("ventes_nouveau") or 0)),
+            sans_nouveaux=bool(corps.get("sans_nouveaux")),
+            max_vendeurs=max(0, int(corps.get("max_vendeurs") or 0)),
+            exclus=tuple(sorted(str(v) for v in corps.get("exclus") or [])),
+            cartes=tuple(lien for lien, _ in cartes), quantites=cartes, autres=paires("autres"))
+        with self.calculs:
+            if tour < self.demande:
+                return {"perime": True}
+            fichiers = [DOSSIER / n for n in ("listings.csv", "frais_port.csv", "vendeurs.csv")]
+            cle = (tuple(reglages.items()), tuple(f.stat().st_mtime_ns if f.exists() else 0 for f in fichiers))
+            if cle not in self.cache:
+                optimiseur = charger("2_optimiser_panier.py")
+                try:
+                    res = optimiseur.resume(optimiseur.calculer(optimiseur.Config(**reglages), LIMITE_CALCUL))
+                except (ValueError, SystemExit) as e:
+                    raise Erreur(str(e))
+                if len(self.cache) > 200:
+                    self.cache.clear()
+                self.cache[cle] = res
+            return self.cache[cle]
+
+    def affaires(self, corps):
+        """Cherche les bonnes affaires selon les critères choisis dans la page."""
+        optimiseur = charger("2_optimiser_panier.py")
+        try:
+            criteres = optimiseur.Criteres(
+                euros=max(0.0, float(corps.get("euros") or 0)), pct=min(99.0, max(0.0, float(corps.get("pct") or 0))),
+                appuis=max(1, int(corps.get("appuis") or 1)), prix_max=max(0.0, float(corps.get("prix_max") or 0)),
+                signaux=tuple(str(s) for s in corps.get("signaux") or []),
+                etat_max=max(1.0, float(corps.get("etat_max") or 1)),
+                reverse_plus=max(0.0, float(corps.get("reverse_plus") or 0)),
+                entre_reverses=bool(corps.get("entre_reverses")))
+            return optimiseur.affaires(optimiseur.Config(
+                suivi=str(corps.get("suivi") or "prudent"),
+                ventes_nouveau=max(0, int(corps.get("ventes_nouveau") or 0))), criteres)
+        except (TypeError, ValueError, SystemExit) as e:
+            raise Erreur(str(e))
+
+    def vendeurs(self):
+        optimiseur = charger("2_optimiser_panier.py")
+        corrections, tous = optimiseur.lire_vendeurs(), {}
+        for lignes in scrap.lire_listings().values():
+            for x in lignes:
+                if x["Vendeur"]:
+                    v = tous.setdefault(x["Vendeur"].lower(), {
+                        "nom": x["Vendeur"], "ventes": x.get("Ventes") or "", "cartes": 0,
+                        "suivi": (x.get("Suivi seul") or "") == "oui"})
+                    v["cartes"] += 1
+        for v, nouveau in corrections.items():
+            tous.setdefault(v, {"nom": v, "ventes": "", "cartes": 0, "suivi": False})["correction"] = nouveau
+        return {"vendeurs": sorted(tous.values(), key=lambda v: (-v["cartes"], v["nom"].lower()))}
+
+    def corriger_vendeur(self, corps):
+        nom, nouveau = str(corps.get("vendeur") or "").strip().lower(), corps.get("nouveau")
+        if not nom or re.search(r"[;\r\n]", nom) or nouveau not in (True, False, None):
+            raise Erreur("Correction de vendeur invalide.")
+        optimiseur = charger("2_optimiser_panier.py")
+        with self.ecriture:
+            corrections = optimiseur.lire_vendeurs()
+            corrections.pop(nom, None)
+            if nouveau is not None:
+                corrections[nom] = nouveau
+            try:
+                optimiseur.ecrire_vendeurs(corrections)
+            except PermissionError:
+                raise Erreur("Ferme vendeurs.csv dans Excel, puis réessaie.")
+        return {"ok": True}
+
+    def frais(self):
+        optimiseur = charger("2_optimiser_panier.py")
+        try:
+            optimiseur.lire_frais()            # crée la grille au besoin et la vérifie
+        except SystemExit as e:
+            raise Erreur(str(e))
+        lignes = optimiseur.FRAIS_CSV.read_text(encoding="utf-8-sig").splitlines()[1:]
+        return {"frais": [dict(zip(("envoi", "cartes", "suivi", "timbre", "emballage"), x.split(";")))
+                          for x in lignes if x.strip()]}
+
+    def enregistrer_frais(self, corps):
+        optimiseur, lignes = charger("2_optimiser_panier.py"), []
+        for x in corps.get("frais") or []:
+            envoi = str(x.get("envoi") or "").strip()
+            try:
+                cartes = int(x["cartes"])
+                montants = [float(str(x[k]).replace(",", ".")) for k in ("timbre", "emballage")]
+            except (KeyError, ValueError):
+                raise Erreur(f"Montant ou nombre de cartes invalide : {envoi or 'ligne sans nom'}")
+            if not envoi or re.search(r"[;\r\n\"]", envoi) or cartes < 1 or not all(0 <= m < 1000 for m in montants):
+                raise Erreur(f"Ligne invalide : {envoi or 'sans nom'}")
+            lignes.append(";".join([envoi, str(cartes), "oui" if x.get("suivi") in (True, "oui") else "non",
+                                    *(f"{m:.2f}".replace(".", ",") for m in montants)]))
+        if not any(";oui;" in x for x in lignes):
+            raise Erreur("Garde au moins un envoi suivi : il est obligatoire au-delà de 25 €.")
+        with self.ecriture:
+            try:
+                optimiseur.FRAIS_CSV.write_text(
+                    "\n".join([optimiseur.FRAIS_DEFAUT.splitlines()[0], *lignes]) + "\n", encoding="utf-8-sig")
+            except PermissionError:
+                raise Erreur("Ferme frais_port.csv dans Excel, puis réessaie.")
+        return self.frais()
+
+
+# ---------------------------------------------------------------- serveur
+
+class Requete(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    cockpit = None                             # posé au démarrage
+
+    def log_message(self, *_):
+        pass
+
+    def envoyer(self, code, contenu, genre="application/json; charset=utf-8"):
+        brut = contenu if isinstance(contenu, bytes) else json.dumps(contenu, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", genre)
+        self.send_header("Content-Length", str(len(brut)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'")
+        self.end_headers()
+        self.wfile.write(brut)
+
+    def autorisee(self):
+        """Refuse les requêtes qu'un autre site ouvert dans le navigateur pourrait envoyer ici."""
+        port = self.server.server_address[1]
+        hotes = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        origine = self.headers.get("Origin")
+        return self.headers.get("Host") in hotes and (
+            origine is None or origine in {f"http://{h}" for h in hotes})
+
+    def traiter(self, action, *arguments):
+        self.server.derniere_requete = time.monotonic()
+        try:
+            self.envoyer(200, action(*arguments))
+        except Erreur as e:
+            self.envoyer(400, {"erreur": str(e)})
+        except ConnectionError:
+            pass                               # page fermée entre-temps
+        except Exception as e:
+            noter(traceback.format_exc())
+            self.envoyer(500, {"erreur": f"Erreur inattendue : {e} (détail dans Panier/cockpit.log)"})
+
+    def do_GET(self):
+        if not self.autorisee():
+            return self.envoyer(403, {"erreur": "Accès refusé."})
+        chemin, _, requete = self.path.partition("?")
+        c = self.cockpit
+        if chemin == "/":
+            return self.envoyer(200, (RACINE / "cockpit.html").read_bytes(), "text/html; charset=utf-8")
+        if chemin == "/api/ping":
+            return self.traiter(lambda: {"cockpit": str(RACINE), "version": VERSION})
+        if chemin == "/api/releve":
+            m = re.search(r"depuis=(\d+)", requete)
+            return self.traiter(c.releve.etat, int(m.group(1)) if m else 0)
+        actions = {"/api/etat": c.etat, "/api/vendeurs": c.vendeurs, "/api/frais": c.frais}
+        if chemin in actions:
+            return self.traiter(actions[chemin])
+        self.envoyer(404, {"erreur": "Page inconnue."})
+
+    def do_POST(self):
+        taille = int(self.headers.get("Content-Length") or 0)
+        if not self.autorisee() or self.headers.get_content_type() != "application/json" or taille > 5_000_000:
+            self.close_connection = True
+            return self.envoyer(403, {"erreur": "Accès refusé."})
+        try:
+            corps = json.loads(self.rfile.read(taille) or b"{}")
+            assert isinstance(corps, dict)
+        except (ValueError, AssertionError):
+            return self.envoyer(400, {"erreur": "Requête illisible."})
+        c = self.cockpit
+        actions = {"/api/listes": c.ajouter_liste, "/api/liste": c.modifier_liste, "/api/releve": c.lancer_releve,
+                   "/api/remplir": c.remplir_panier,
+                   "/api/releve/stop": c.arreter_releve,
+                   "/api/releve/connecte": c.confirmer_connexion, "/api/parcourir": c.parcourir, "/api/panier": c.panier,
+                   "/api/affaires": c.affaires,
+                   "/api/vendeurs": c.corriger_vendeur, "/api/frais": c.enregistrer_frais, "/api/quitter": self.quitter,
+                   "/api/redemarrer": self.redemarrer}
+        if self.path in actions:
+            return self.traiter(actions[self.path], corps)
+        self.envoyer(404, {"erreur": "Page inconnue."})
+
+    def quitter(self, _):
+        if self.cockpit.releve.en_cours:
+            raise Erreur("Arrête d'abord le relevé ou l'ajout au panier en cours.")
+        threading.Timer(0.5, self.server.shutdown).start()
+        return {"ok": True}
+
+    def redemarrer(self, corps):
+        """Relance le programme, sur le même port : la page n'a plus qu'à se recharger."""
+        resultat = self.quitter(corps)
+        self.server.relancer = True
+        return resultat
+
+
+class Serveur(ThreadingHTTPServer):
+    daemon_threads = True
+    relancer = False
+    allow_reuse_address = False                # sous Windows, True laisserait deux cockpits sur le même port
+
+
+def deja_ouvert(port):
+    """Version de ce cockpit s'il tourne déjà sur ce port, sinon None ("" pour les premières versions)."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/ping", timeout=2) as r:
+            reponse = json.load(r)
+        return reponse.get("version", "") if reponse.get("cockpit") == str(RACINE) else None
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
+def arreter(port):
+    """Arrête le cockpit d'une ancienne version. Faux s'il refuse (relevé en cours)."""
+    demande = urllib.request.Request(f"http://127.0.0.1:{port}/api/quitter", data=b"{}",
+                                     headers={"Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(demande, timeout=5).close()
+    except OSError:
+        return False
+    fin = time.monotonic() + 15
+    while deja_ouvert(port) is not None:
+        if time.monotonic() > fin:
+            return False
+        time.sleep(0.3)
+    return True
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--port", type=int, default=PORT)
+    ap.add_argument("--sans-navigateur", action="store_true", help="n'ouvre pas la page")
+    ap.add_argument("--choisir", choices=("fichier", "dossier"), help=argparse.SUPPRESS)
+    args = ap.parse_args()
+    if args.choisir:
+        sys.stdout.buffer.write((scrap.parcourir(args.choisir == "dossier") or "").encode("utf-8"))
+        return
+    DOSSIER.mkdir(exist_ok=True)
+    sys.stdout = Sortie(sys.stdout)
+    serveur = None
+    for port in range(args.port, args.port + 10):
+        ouvert = deja_ouvert(port)
+        if ouvert is not None and (ouvert == VERSION or not arreter(port)):
+            break
+        for _ in range(10 if ouvert is not None else 1):       # l'ancien met un instant à libérer le port
+            try:
+                serveur = Serveur(("127.0.0.1", port), Requete)
+                break
+            except OSError:                    # port pris par un autre programme
+                time.sleep(0.3)
+        if serveur:
+            break
+    else:
+        raise SystemExit("Aucun port libre pour le cockpit.")
+    adresse = f"http://127.0.0.1:{port}/"
+    if not args.sans_navigateur:
+        webbrowser.open(adresse)
+    if not serveur:
+        return
+    print(f"Cockpit : {adresse}")
+    Requete.cockpit = Cockpit(sys.stdout)
+    serveur.derniere_requete = time.monotonic()
+
+    def surveiller():
+        while time.monotonic() - serveur.derniere_requete < INACTIVITE or Requete.cockpit.releve.en_cours:
+            time.sleep(30)
+        serveur.shutdown()
+    threading.Thread(target=surveiller, daemon=True).start()
+    try:
+        serveur.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    serveur.server_close()
+    if serveur.relancer:
+        subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "--port", str(port), "--sans-navigateur"],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        noter(traceback.format_exc())
+        raise

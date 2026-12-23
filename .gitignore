@@ -1,0 +1,23 @@
+# Données personnelles : relevés, listes Wants, vendeurs, paniers, réglages locaux
+/Panier/
+
+# Anciens scripts et anciens fichiers (l'un d'eux contient des identifiants : ne jamais l'ajouter)
+/Archives/
+
+# Pages enregistrées et tableurs posés à la racine
+/*.html
+/*_files/
+!/cockpit.html
+*.csv
+*.xlsx
+*.xlsm
+*.log
+
+# Python et réglages de la machine
+__pycache__/
+*.pyc
+.venv/
+.env
+.claude/
+.vscode/
+desktop.ini
