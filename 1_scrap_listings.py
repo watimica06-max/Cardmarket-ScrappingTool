@@ -30,6 +30,9 @@ elle se met à échouer ou à rendre des offres incomplètes (Panier/lecture_ver
 Il a besoin du clavier et de la fenêtre du navigateur : laisse le PC tranquille pendant ce temps.
 Il ne tape rien tant que la bonne page n'est pas affichée. Si le site demande une vérification ou une
 connexion, fais-la et rafraîchis la page : il attend sans limite de temps et reprend tout seul.
+Depuis le cockpit, le relevé peut continuer en arrière-plan : la connexion, les listes et la première
+carte se lisent au premier plan, puis une fenêtre à part, rangée au bord de l'écran, relève les suivantes sans
+clavier ni souris. Une notification Windows prévient s'il faut revenir (page bloquée, Ctrl+S nécessaire).
 Avec --manuel, c'est toi qui cliques sur « afficher plus », puis fais Ctrl+S et Entrée sur chaque page.
 Seules les offres des vendeurs situés en France sont gardées : le port est trop cher ailleurs.
 Le CSV contient les cartes de toutes tes listes ; une carte présente dans plusieurs n'est relevée qu'une
@@ -44,6 +47,7 @@ import argparse
 import csv
 import ctypes
 import json
+import os
 import queue
 import re
 import subprocess
@@ -86,6 +90,9 @@ PRECHARGE = 2                  # fiches ouvertes à la fois : celle qu'on lit et
 LETTRE_DEFAUT = 2.52           # prix d'une lettre suivie si frais_port.csv n'existe pas encore
 OFFRES_MAX = 300               # Cardmarket n'affiche jamais plus d'offres que ça
 OFFRES_PAR_PAGE = 50           # offres affichées par Cardmarket avant le premier « afficher plus »
+DELAI_ALERTE = 30              # secondes sans la bonne page avant de prévenir par une notification
+TITRE_RELAIS = "Relevé des cartes"     # page du cockpit qui mène d'une carte à la suivante, sans « Cardmarket » dedans
+LISERE = 12                    # pixels laissés à l'écran par la fenêtre rangée : entièrement cachée, elle s'endormirait
 NAVIGATEURS = {"msedge.exe", "chrome.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe"}
 FRAICHEUR_H = 24               # une carte relevée depuis moins longtemps n'est pas redemandée
 
@@ -752,16 +759,39 @@ $cache.AutomationElementMode = [System.Windows.Automation.AutomationElementMode]
 $cachePlein = $cache.Clone()
 $cachePlein.AutomationElementMode = [System.Windows.Automation.AutomationElementMode]::Full
 $FS = [string][char]0x1F; $RS = [string][char]0x1E
-function Page($h) {
+function Page($h, $motif = '^https://www\.cardmarket\.com/') {
   $f = $A::FromHandle([IntPtr]$h)
   foreach ($d in $f.FindAll($tout, $document)) {
     $u = [string]$d.GetCurrentPropertyValue($Valeur::ValueProperty)
-    if ($u -match '^https://www\.cardmarket\.com/') { return @($d, $u) }
+    if ($u -match $motif) { return @($d, $u) }
   }
 }
 while ($null -ne ($ligne = [Console]::In.ReadLine())) {
   try {
     $commande, $h, $numero, $prixVoulu, $vendeurVoulu = $ligne -split ' '
+    if ($commande -eq 'suivante') {
+      # lien de la page relais du cockpit : ouvre la carte à lire dans le même onglet
+      $p = Page ([int64]$h) '^http://127\.0\.0\.1:\d+/relais$'
+      $l = if ($p) { $p[0].FindFirst($tout, (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'suivante'))) }
+      if ($l) { $l.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); [Console]::Out.WriteLine('ok') }
+      else { [Console]::Out.WriteLine('vide') }
+      continue
+    }
+    if ($commande -eq 'retour') {
+      # bouton « Précédent » du navigateur, au-dessus de la page
+      $f = $A::FromHandle([IntPtr][int64]$h); $noms = @(); $reponse = 'non'
+      $d = $f.FindFirst($tout, $document)
+      $haut = if ($d) { $d.Current.BoundingRectangle.Top } else { [double]::MaxValue }
+      foreach ($e in $f.FindAll($tout, (New-Object System.Windows.Automation.PropertyCondition($A::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))) {
+        if ($e.Current.BoundingRectangle.Top -ge $haut) { continue }
+        $noms += $e.Current.Name
+        if ($e.Current.Name -match '^(Back|Retour|Pr\u00E9c\u00E9dent|Reculer|Page pr\u00E9c\u00E9dente|Revenir)\b' -and $e.Current.IsEnabled) {
+          $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $reponse = 'ok'; break
+        }
+      }
+      [Console]::Out.WriteLine($reponse + $FS + (($noms -join ' | ') -replace '[\r\n\x1E\x1F]+', ' '))
+      continue
+    }
     $p = Page ([int64]$h)
     if (-not $p) { [Console]::Out.WriteLine('vide'); continue }
     $b = $p[0].FindFirst($tout, $bouton)
@@ -860,6 +890,8 @@ class Windows:
 
     def __init__(self):
         self.lecteur = Lecteur()
+        self.fenetre = None                    # fenêtre du relevé en arrière-plan ; sinon, celle au premier plan
+        self.place = None                      # où elle était avant d'être rangée
         self.u = ctypes.WinDLL("user32", use_last_error=True)
         self.k = ctypes.WinDLL("kernel32", use_last_error=True)
         self.rappel = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -874,6 +906,14 @@ class Windows:
             (self.u.ShowWindow, wintypes.BOOL, [wintypes.HWND, ctypes.c_int]),
             (self.u.SetForegroundWindow, wintypes.BOOL, [wintypes.HWND]),
             (self.u.EnumWindows, wintypes.BOOL, [self.rappel, wintypes.LPARAM]),
+            (self.u.IsWindow, wintypes.BOOL, [wintypes.HWND]),
+            (self.u.GetWindowRect, wintypes.BOOL, [wintypes.HWND, wintypes.LPRECT]),
+            (self.u.SetWindowPos, wintypes.BOOL, [wintypes.HWND, wintypes.HWND, *[ctypes.c_int] * 4, wintypes.UINT]),
+            (self.u.EnumDisplayMonitors, wintypes.BOOL, [wintypes.HDC, wintypes.LPRECT, ctypes.c_void_p, wintypes.LPARAM]),
+            (self.u.GetMonitorInfoW, wintypes.BOOL, [wintypes.HMONITOR, ctypes.c_void_p]),
+            (self.u.SendMessageTimeoutW, ctypes.c_ssize_t, [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM,
+                                                            wintypes.UINT, wintypes.UINT, ctypes.c_void_p]),
+            (self.k.SetThreadExecutionState, wintypes.DWORD, [wintypes.DWORD]),
             (self.u.SendInput, wintypes.UINT, [wintypes.UINT, ctypes.POINTER(_Entree), ctypes.c_int]),
             (self.k.OpenProcess, wintypes.HANDLE, [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]),
             (self.k.QueryFullProcessImageNameW, wintypes.BOOL,
@@ -882,7 +922,7 @@ class Windows:
         ):
             f.restype, f.argtypes = retour, arguments
 
-    def _programme(self, hwnd):
+    def _chemin_programme(self, hwnd):
         pid = wintypes.DWORD()
         self.u.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
         h = self.k.OpenProcess(0x1000, False, pid.value)       # PROCESS_QUERY_LIMITED_INFORMATION
@@ -891,9 +931,28 @@ class Windows:
         try:
             tampon, taille = ctypes.create_unicode_buffer(1024), wintypes.DWORD(1024)
             ok = self.k.QueryFullProcessImageNameW(h, 0, tampon, ctypes.byref(taille))
-            return Path(tampon.value).name.lower() if ok else ""
+            return tampon.value if ok else ""
         finally:
             self.k.CloseHandle(h)
+
+    def _programme(self, hwnd):
+        return Path(self._chemin_programme(hwnd)).name.lower()
+
+    def _titre(self, hwnd):
+        tampon = ctypes.create_unicode_buffer(512)
+        self.u.GetWindowTextW(hwnd, tampon, 512)
+        return tampon.value
+
+    def _fenetres(self, debut):
+        """Fenêtres de navigateur dont le titre commence ainsi."""
+        trouves = []
+
+        def voir(hwnd, _):
+            if self.u.IsWindowVisible(hwnd) and self._titre(hwnd).startswith(debut) and self._programme(hwnd) in NAVIGATEURS:
+                trouves.append(hwnd)
+            return True
+        self.u.EnumWindows(self.rappel(voir), 0)
+        return trouves
 
     def _titre_cardmarket(self, hwnd):
         """Titre de la fenêtre si c'est un navigateur sur Cardmarket, sinon ""."""
@@ -903,8 +962,8 @@ class Windows:
         return tampon.value if "Cardmarket" in tampon.value and self._programme(hwnd) in NAVIGATEURS else ""
 
     def page_active(self):
-        """(fenêtre, titre) si une page Cardmarket est au premier plan, sinon None."""
-        hwnd = self.u.GetForegroundWindow()
+        """(fenêtre, titre) si une page Cardmarket est au premier plan, ou dans la fenêtre du relevé, sinon None."""
+        hwnd = self.fenetre or self.u.GetForegroundWindow()
         titre = self._titre_cardmarket(hwnd) if hwnd else ""
         return (hwnd, titre) if titre else None
 
@@ -913,6 +972,101 @@ class Windows:
         tampon = ctypes.create_unicode_buffer(512)
         self.u.GetWindowTextW(self.u.GetForegroundWindow(), tampon, 512)
         return tampon.value.startswith("Cockpit cartes")
+
+    # ---- relevé en arrière-plan
+
+    def ouvrir_relais(self, url, pause):
+        """Ouvre la page relais dans une fenêtre à part et la suit désormais. Faux si elle n'apparaît pas."""
+        self.fenetre = self.place = None
+        avant = set(self._fenetres(TITRE_RELAIS))
+        hwnd = self.u.GetForegroundWindow()
+        if self._programme(hwnd) not in NAVIGATEURS:
+            hwnd = next(iter(self._fenetres("Cockpit cartes")), None)
+        programme = self._chemin_programme(hwnd) if hwnd else ""
+        if programme:
+            subprocess.Popen([programme, "-new-window" if "firefox" in programme.lower() else "--new-window", url])
+        else:
+            webbrowser.open_new(url)
+        fin = time.monotonic() + 15
+        while time.monotonic() < fin:
+            nouvelles = [h for h in self._fenetres(TITRE_RELAIS) if h not in avant]
+            if nouvelles:
+                self.fenetre = nouvelles[0]
+                return True
+            pause()
+        return False
+
+    def relais_ouvert(self):
+        return bool(self.fenetre and self.u.IsWindow(self.fenetre))
+
+    def suivante(self):
+        """Suit le lien de la page relais. Faux si cette page n'est pas affichée."""
+        return self.lecteur.demander("suivante", self.fenetre) == "ok"
+
+    def _commande(self, numero):
+        """Commande de navigateur (celle des touches multimédia), sans clavier ni premier plan."""
+        self.u.SendMessageTimeoutW(self.fenetre, 0x319, self.fenetre, numero << 16, 2, 2000, None)     # WM_APPCOMMAND
+
+    def reculer(self, essai):
+        """Page précédente : par commande, ou une fois sur deux par le bouton. Renvoie les boutons vus, pour le journal."""
+        if essai % 2 == 0:
+            self._commande(1)                                  # APPCOMMAND_BROWSER_BACKWARD
+            return ""
+        return self.lecteur.demander("retour", self.fenetre) or ""
+
+    def ranger(self):
+        """
+        Pousse la fenêtre hors de l'écran, sauf un liseré en bas à droite, sans lui donner la main. Une page
+        réduite ou entièrement cachée s'endort et ne se lit plus ; ce liseré suffit à la garder éveillée.
+        """
+        if self.u.IsIconic(self.fenetre) or not self.place:
+            self.u.ShowWindow(self.fenetre, 4)                 # SW_SHOWNOACTIVATE : ni réduite, ni agrandie
+        r = wintypes.RECT()
+        self.u.GetWindowRect(self.fenetre, ctypes.byref(r))
+        self.place = self.place or (r.left, r.top, max(600, r.right - r.left), max(500, r.bottom - r.top))
+        droite, bas = self._coin()
+        self.u.SetWindowPos(self.fenetre, -1, droite - LISERE, bas - 40, 900, 700, 0x10)      # au-dessus, sans activer
+
+    def _coin(self):
+        """Bas à droite de l'écran le plus à droite, hors barre des tâches : rien ne déborde sur un autre écran."""
+        class Ecran(ctypes.Structure):
+            _fields_ = [("taille", wintypes.DWORD), ("tout", wintypes.RECT), ("utile", wintypes.RECT), ("options", wintypes.DWORD)]
+        coins = []
+
+        def voir(ecran, *_):
+            e = Ecran(taille=ctypes.sizeof(Ecran))
+            if self.u.GetMonitorInfoW(ecran, ctypes.byref(e)):
+                coins.append((e.tout.right, e.utile.bottom))
+            return True
+        genre = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, wintypes.LPRECT, wintypes.LPARAM)
+        self.u.EnumDisplayMonitors(None, None, genre(voir), 0)
+        return max(coins) if coins else (self.u.GetSystemMetrics(0), self.u.GetSystemMetrics(1) - 60)
+
+    def reduite(self):
+        return bool(self.u.IsIconic(self.fenetre))
+
+    def montrer(self):
+        """Remet la fenêtre rangée à sa place, sans lui donner la main."""
+        if self.place and self.relais_ouvert():
+            self.u.ShowWindow(self.fenetre, 4)
+            self.u.SetWindowPos(self.fenetre, -2, *self.place, 0x10)
+            self.place = None
+
+    def fermer_relais(self):
+        """Ferme l'onglet du relevé s'il affiche encore une page du relevé, et revient au premier plan."""
+        if self.relais_ouvert():
+            self.montrer()
+            if self.page_active() or self._titre(self.fenetre).startswith(TITRE_RELAIS):
+                self._commande(31)                             # APPCOMMAND_CLOSE
+        self.fenetre = self.place = None
+
+    def present(self):
+        """L'utilisateur est-il devant le cockpit ou devant Cardmarket ?"""
+        return self.sur_cockpit() or bool(self._titre_cardmarket(self.u.GetForegroundWindow()))
+
+    def eveille(self, oui):
+        """Empêche l'écran et le PC de se mettre en veille pendant le relevé."""
+        self.k.SetThreadExecutionState(0x80000003 if oui else 0x80000000)
 
     def dialogue_actif(self, hwnd):
         """La boîte « Enregistrer sous » de cette fenêtre est-elle au premier plan ?"""
@@ -962,6 +1116,8 @@ class Windows:
 
     def _envoyer(self, touches):
         """touches : (code virtuel, caractère unicode, relâchée). Envoi d'un seul bloc."""
+        if self.fenetre:                                       # en arrière-plan, le clavier est à l'utilisateur
+            raise RuntimeError("aucune frappe pendant le relevé en arrière-plan")
         entrees = (_Entree * len(touches))()
         for e, (vk, car, haut) in zip(entrees, touches):
             e.type = 1                                         # INPUT_KEYBOARD
@@ -988,13 +1144,30 @@ class Automate:
         self.sys, self.fiche = systeme, None
         self.muet = False                      # vrai pendant la connexion : ne pas prendre la main
         self.aveugle = False                   # vrai si l'accessibilité ne montre rien : inutile d'insister
+        self.fond = False                      # vrai pendant le relevé en arrière-plan : Fond surveille lui-même
+        self.delai, self.notifier = DELAI_ALERTE, None         # notifier(titre, texte), fourni par le cockpit
         self.reste = False                     # reste-t-il un « afficher plus » sur la dernière fiche lue ?
         self.nouvelle_page()
 
     def nouvelle_page(self):
         self.page, self.depuis = None, time.monotonic()
         self.absence = self.dernier_signal = self.depuis
+        self.alerte = ""
         self.ramenee = self.prevenu = False
+
+    @property
+    def blocage(self):
+        """Ce qui bloque en ce moment, ou ""."""
+        return self.alerte if time.monotonic() - self.dernier_signal < 4 else ""
+
+    def bloque(self, raison):
+        """À appeler tant que ça bloque : prévient une seule fois, dans le journal et par une notification."""
+        nouveau = self.blocage != raison
+        self.alerte, self.dernier_signal = raison, time.monotonic()
+        if nouveau:
+            print(f"  En pause : {raison}")
+            if self.notifier:
+                self.notifier("Relevé en pause", raison)
 
     def prete(self):
         """Vrai quand la même page Cardmarket est au premier plan depuis quelques secondes."""
@@ -1008,11 +1181,11 @@ class Automate:
 
     def _signaler_absence(self):
         """La bonne page n'est pas là : ramène le navigateur une fois, puis prévient."""
-        if self.muet:
+        if self.muet or self.fond:
             return
         maintenant = time.monotonic()
         if maintenant - self.dernier_signal > 5:       # nouvelle absence
-            self.absence, self.ramenee, self.prevenu = maintenant, False, False
+            self.absence, self.ramenee, self.prevenu, self.alerte = maintenant, False, False, ""
         self.dernier_signal = maintenant
         ecoule = maintenant - self.absence
         if ecoule > 2 * STABILITE and not self.ramenee:
@@ -1021,6 +1194,8 @@ class Automate:
         if ecoule > 10 and not self.prevenu:
             self.prevenu = True
             print("  J'attends la bonne page. Rafraîchis-la ou reconnecte-toi si besoin : je reprends tout seul.")
+        if ecoule > self.delai and self.notifier:
+            self.bloque("la bonne page n'est pas affichée. Reviens sur Cardmarket : rafraîchis la page ou reconnecte-toi.")
 
     def lire(self):
         """La fiche affichée au premier plan (voir Windows.lire_page), ou None."""
@@ -1129,6 +1304,166 @@ class Automate:
                 return False
             time.sleep(0.2)
         return True
+
+
+# ---------------------------------------------------------------- relevé en arrière-plan
+
+def notifier(titre, texte):
+    """Notification Windows, sans attendre. Les textes passent par l'environnement : rien n'est interprété."""
+    script = r"""
+$t = [System.Security.SecurityElement]::Escape($env:NOTIF_TITRE); $x = [System.Security.SecurityElement]::Escape($env:NOTIF_TEXTE)
+try {
+  [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+  [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+  $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+  $xml.LoadXml("<toast duration='long'><visual><binding template='ToastGeneric'><text>$t</text><text>$x</text></binding></visual></toast>")
+  $id = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+  [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($id).Show((New-Object Windows.UI.Notifications.ToastNotification $xml))
+} catch {
+  Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+  $n = New-Object System.Windows.Forms.NotifyIcon
+  $n.Icon = [System.Drawing.SystemIcons]::Information; $n.Visible = $true
+  $n.ShowBalloonTip(20000, $env:NOTIF_TITRE, $env:NOTIF_TEXTE, 'Info'); Start-Sleep 20; $n.Dispose()
+}"""
+    try:
+        return subprocess.Popen(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                                env={**os.environ, "NOTIF_TITRE": titre, "NOTIF_TEXTE": texte},
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except OSError:
+        return None                            # le journal du cockpit le dit aussi
+
+
+class Relais:
+    """Lien avec la page relais du cockpit : son adresse, la carte vers laquelle elle mène, le bouton « Reprendre »."""
+
+    def __init__(self, url):
+        self.url, self.cible, self.reprendre = url, "", threading.Event()
+
+
+class Perdue(Exception):
+    """La fenêtre du relevé a été fermée, ou l'utilisateur a demandé à reprendre."""
+
+
+class Fond:
+    """
+    Lit les cartes dans une fenêtre à part, sans clavier ni premier plan : le lien de la page relais mène à la
+    carte, « page précédente » ramène au relais, et ainsi de suite. Les cartes d'essai se lisent fenêtre
+    affichée ; ensuite elle est rangée au bord de l'écran.
+    """
+
+    def __init__(self, automate, relais, pause):
+        self.a, self.sys, self.relais, self._pause = automate, automate.sys, relais, pause
+        self.rangee, self.vu, self.carte = False, time.monotonic(), None
+        self.methode = 0                       # façon de revenir au relais qui a marché : 0 commande, 1 bouton
+
+    def ouvrir(self):
+        self.relais.reprendre.clear()
+        ouvert = self.sys.ouvrir_relais(self.relais.url, self._pause)
+        self.a.fond = ouvert
+        return ouvert
+
+    def ranger(self):
+        self.sys.ranger()
+        self.rangee = True
+
+    def fermer(self):
+        self.a.fond = False
+        self.sys.fermer_relais()
+
+    def _bonne(self):
+        """
+        La carte voulue est-elle affichée, session ouverte ? D'après la dernière lecture. Le panier du site doit
+        être visible : une page endormie ne montre rien, et passerait pour une carte sans offre.
+        """
+        f = self.a.fiche
+        return bool(self.a.page and f and self.carte.chemin in unquote(f[0]) and connecte(f[2]) and not deconnecte(f[2]))
+
+    def _veiller(self, bonne):
+        """Garde la fenêtre éveillée, et prévient quand la bonne page manque depuis trop longtemps."""
+        maintenant = time.monotonic()
+        if bonne:
+            self.vu = maintenant
+            if self.a.alerte:                  # c'est reparti
+                self.a.alerte = ""
+                print("  C'est reparti.")
+            if self.rangee and not self.sys.place:     # remontrée pendant le blocage, ou rouverte
+                self.sys.ranger()
+        elif not self.sys.relais_ouvert():
+            self.a.bloque("la fenêtre du relevé est fermée. Reviens sur le cockpit et clique sur « Reprendre ».")
+        elif maintenant - self.vu > self.a.delai:
+            if not self.a.alerte:
+                self.sys.montrer()
+            self.a.bloque(f"{self.carte.nom} ne s'affiche pas. Reviens sur la fenêtre du relevé : rafraîchis la page ou "
+                          "reconnecte-toi, puis clique sur « Reprendre » dans le cockpit si rien ne se passe.")
+        if self.rangee and not self.a.alerte and self.sys.reduite():
+            self.sys.ranger()
+
+    def pause(self):
+        """Pause entre deux lectures d'une carte déjà affichée."""
+        self._pause()
+        if self.relais.reprendre.is_set() or not self.sys.relais_ouvert():
+            raise Perdue
+        self._veiller(self._bonne())
+
+    def aller(self, s, essai):
+        """
+        Affiche cette carte, sans limite de temps. essai : premières cartes, fenêtre affichée ; faux si le
+        passage d'une carte à l'autre ne marche pas dans ce navigateur. None si la carte reste illisible après
+        deux clics sur « Reprendre ».
+        """
+        if s is not self.carte:
+            self.reprises = 0
+        self.carte, self.relais.cible = s, s.url
+        self.a.nouvelle_page()
+        self.a.fiche = None
+        debut = self.vu = time.monotonic()
+        clic = recul = None
+        reculs, boutons = 0, ""
+        while True:
+            maintenant = time.monotonic()
+            if self.relais.reprendre.is_set():
+                self.relais.reprendre.clear()
+                self.reprises += 1
+                if self.reprises > 1 and self.sys.relais_ouvert():
+                    self.a.alerte = ""
+                    return None
+                if not self.sys.relais_ouvert() or not self.sys.suivante():
+                    self.sys.fermer_relais()   # la page s'est perdue : on repart d'une fenêtre neuve
+                    self.a.alerte = ""
+                    self.ouvrir()
+                    clic = None
+                else:
+                    clic = maintenant
+                self.vu = maintenant
+            if self.sys.relais_ouvert():
+                if clic is None or maintenant - clic > 10:
+                    if self.sys.suivante():
+                        clic = maintenant
+                        if reculs:             # le dernier essai est celui qui a ramené au relais
+                            self.methode = (self.methode + reculs - 1) % 2
+                            reculs = 0
+                    elif clic is None and reculs < 4 and (recul is None or maintenant - recul > 4):
+                        boutons = self.sys.reculer(self.methode + reculs) or boutons
+                        recul, reculs = maintenant, reculs + 1
+                if clic is not None:
+                    fiche = self.a.lire()
+                    if not fiche:
+                        self.a.fiche = None
+                    if self._bonne():
+                        self._veiller(True)
+                        return True
+                    if essai and maintenant - debut > 20 and (fiche and deconnecte(fiche[2]) or self.sys.suivante()):
+                        return self._noter(s, "session perdue par ce passage" if fiche else "la carte ne s'ouvre pas", boutons)
+                elif essai and maintenant - debut > 20:
+                    return self._noter(s, "retour au relais impossible", boutons)
+            self._veiller(False)
+            self._pause()
+
+    def _noter(self, s, raison, boutons):
+        (DOSSIER / "arriere_plan.log").write_text(f"{datetime.now().strftime(FORMAT_DATE)} {s.nom}\n{raison}\nBoutons : {boutons}\n", encoding="utf-8")
+        print(f"  Arrière-plan impossible ici : {raison} (voir arriere_plan.log).")
+        return False
 
 
 # ---------------------------------------------------------------- navigateur
@@ -1352,23 +1687,24 @@ def remplir_panier(articles, automate, arret, connexion, suivi):
 
 def scraper(source, tout, telechargements, attente=ATTENTE_CONNEXION, patience=PATIENCE, rythme=1.0,
             automate=None, arret=None, toutes=False,
-            connexion=None):
+            connexion=None, relais=None):
     """Relève les cartes d'une source, ou d'une liste de sources ; les pages enregistrées par l'automate
     sont effacées à la fin.
     arret() : fourni par le cockpit, renvoie vrai quand il faut s'arrêter.
     toutes : lire toutes les offres, même celles trop chères pour servir.
     connexion : fourni par le cockpit ; .attend indique qu'on attend la connexion, .faite() qu'elle est
-    confirmée à la main."""
+    confirmée à la main.
+    relais : fourni par le cockpit pour continuer en arrière-plan après les premières cartes."""
     with tempfile.TemporaryDirectory(prefix="cardmarket_", ignore_cleanup_errors=True) as pages:
         try:
             return _scraper([source] if isinstance(source, str) else list(source), tout, telechargements, attente, patience, rythme, automate, Path(pages), arret,
-                            None if toutes else prix_lettre(), connexion)
+                            None if toutes else prix_lettre(), connexion, relais if automate else None)
         finally:
             if automate:
                 automate.sys.fermer()
 
 
-def _scraper(sources, tout, telechargements, attente, patience, rythme, automate, pages, arret, lettre, connexion):
+def _scraper(sources, tout, telechargements, attente, patience, rythme, automate, pages, arret, lettre, connexion, relais=None):
     """Ouvre les pages et complète le CSV. Renvoie vrai si toutes les cartes ont été relevées."""
     DOSSIER.mkdir(parents=True, exist_ok=True)
     dossiers = [d for d in (DOSSIER, telechargements, pages) if d.is_dir()]
@@ -1385,9 +1721,9 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
     coupees = {}                               # {url: la lecture s'est-elle arrêtée avant la dernière offre ?}
     entieres = set()                           # cartes dont il faut lire toutes les offres
 
-    def derouler(s):
+    def derouler(s, entre=None):
         """Lit les offres affichées, jusqu'au bout ou jusqu'à la limite de prix selon la carte."""
-        lu = automate.derouler(s, None if s.url in entieres else lettre, pause)
+        lu = automate.derouler(s, None if s.url in entieres else lettre, entre or pause)
         if lu:
             coupees[s.url] = automate.reste
         return lu
@@ -1485,6 +1821,67 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
             ratees += lot
         return ratees + restantes
 
+    def lire_en_fond(cartes):
+        """Lit ces cartes en arrière-plan dès que la deuxième s'est ouverte. Renvoie celles qui restent."""
+        fond, ratees, echecs = Fond(automate, relais, pause), [], 0
+        automate.sys.eveille(True)
+        try:
+            if not fond.ouvrir():
+                print("La fenêtre du relevé ne s'est pas ouverte : je continue au premier plan.")
+                return lire_directement(cartes[:1]) + lire_directement(cartes[1:])
+            for n, s in enumerate(cartes):
+                while True:
+                    try:
+                        ouverte = fond.aller(s, n < 2)
+                        if ouverte is False:
+                            fond.fermer()
+                            print("Je continue au premier plan : ne touche ni au clavier ni à la souris.")
+                            return ratees + lire_directement(cartes[n:])
+                        if n == 1 and ouverte and len(cartes) > 2 and not fond.rangee:   # la 2e s'est ouverte : le passage marche
+                            fond.ranger()
+                            print("La suite se fait en arrière-plan : tu peux utiliser ton PC. La fenêtre du relevé est rangée en bas à "
+                                  "droite de l'écran ; laisse la session Windows ouverte.")
+                            if automate.notifier:
+                                automate.notifier("Tu peux faire autre chose", "Le relevé continue en arrière-plan. Je te préviens si j'ai besoin de toi.")
+                        print(f"[{len(faites) + 1}/{len(a_faire)}] {s.nom}")
+                        lu = derouler(s, fond.pause) if ouverte else None
+                        break
+                    except Perdue:
+                        continue
+                if lu and not lecture_saine(*lu[:2]):
+                    print("  ! Offres mal lues : la page du site a peut-être changé.")
+                    lu = None
+                if lu:
+                    ranger(s, *lu[:3])
+                    echecs = 0
+                else:
+                    print(f"  ! {s.nom} illisible, reprise à la fin.")
+                    ratees.append(s)
+                    echecs += 1
+                    if echecs >= ECHECS_MAX:
+                        return ratees + cartes[n + 1:]
+            return ratees
+        finally:
+            fond.fermer()
+            automate.sys.eveille(False)
+
+    def attendre_retour(raison):
+        """Attend que l'utilisateur soit devant le navigateur, ou qu'il clique sur « Reprendre »."""
+        relais.reprendre.clear()
+        debut = depuis = None
+        while not relais.reprendre.is_set():
+            maintenant = time.monotonic()
+            debut = debut or maintenant
+            depuis = (depuis or maintenant) if automate.sys.present() else None
+            if depuis and maintenant - depuis > 2:
+                break
+            if maintenant - debut > 3:
+                automate.bloque(raison)
+            pause()
+        automate.alerte = ""
+
+    lire_cartes = lire_en_fond if relais else lire_directement
+
     def affichee(lot):
         return attendre_fiche(automate, lot, pause)
 
@@ -1553,7 +1950,8 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
         attendre(fini, patience, s)
 
     if automate:
-        print("Mode automatique : ne touche ni au clavier ni à la souris pendant le relevé.")
+        print("Mode automatique : ne touche ni au clavier ni à la souris "
+              + ("jusqu'au passage en arrière-plan." if relais else "pendant le relevé."))
     else:
         print("Enregistrements surveillés dans : " + ", ".join(str(d) for d in dossiers if d != pages))
     def lire_une_liste(source):
@@ -1655,7 +2053,7 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
                       + " € au-dessus de l'offre la moins chère.")
             verifiee = DOSSIER / "lecture_verifiee.txt"
             if verifiee.exists():              # la première carte toujours seule, puis les autres deux par deux
-                reste = lire_directement(a_faire[:1]) + lire_directement(a_faire[1:])
+                reste = lire_en_fond(a_faire) if relais else lire_directement(a_faire[:1]) + lire_directement(a_faire[1:])
                 if reste:
                     verifiee.unlink()
                     automate.aveugle = not faites      # rien de lisible du tout : ne pas attendre sur chaque carte
@@ -1667,13 +2065,16 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
                     if verifier_lecture(s):
                         verifiee.write_text(f"Lecture directe vérifiée le {datetime.now().strftime(FORMAT_DATE)} sur {s.nom}\n"
                                             "Efface ce fichier pour refaire la vérification.\n", encoding="utf-8")
-                        reste = lire_directement(a_faire[n:])
+                        reste = lire_cartes(a_faire[n:]) if a_faire[n:] else []
                         if reste:
                             print(f"Lecture directe interrompue : {len(reste)} carte(s) à reprendre par Ctrl+S.")
                         break
                 else:
                     print("Lecture directe non fiable : je continue par Ctrl+S.")
         echecs = 0
+        if relais and faites and len(faites) < len(a_faire):
+            attendre_retour(f"{len(a_faire) - len(faites)} carte(s) à enregistrer par Ctrl+S. Reviens sur le cockpit et clique sur "
+                            "« Reprendre », puis laisse le PC tranquille.")
         for n, s in enumerate(a_faire, 1):
             if s.url in faites:
                 continue

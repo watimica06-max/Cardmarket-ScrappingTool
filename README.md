@@ -20,7 +20,7 @@ La seconde commande se lance dans le dossier du projet. Double-clique ensuite su
 
 ## Utilisation
 
-1. **Listes et relevé** : ajoute le lien d'une ou plusieurs listes Wants, puis lance le relevé. Cardmarket s'ouvre dans ton navigateur ; connecte-toi si besoin. Ne touche ni au clavier ni à la souris pendant le relevé.
+1. **Listes et relevé** : ajoute le lien d'une ou plusieurs listes Wants, puis lance le relevé. Cardmarket s'ouvre dans ton navigateur ; connecte-toi si besoin. Reste devant l'écran pour la première carte ; la suite se fait en arrière-plan, et une notification te prévient s'il faut revenir.
 2. **Panier** : choisis les cartes et le mode de suivi. Le calcul donne l'achat le moins cher, frais de port compris.
 3. **Bonnes affaires** : cherche les prix qui décrochent du marché, avec des filtres par état, liste et Reverse.
 4. **Vendeurs** et **Frais de port** : corrige les nouveaux vendeurs et la grille des tarifs.

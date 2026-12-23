@@ -100,6 +100,10 @@ main:has(#vue-affaires:not([hidden])){max-width:1600px}
     <span>Connecte-toi dans l'onglet Cardmarket. Si rien ne se passe ensuite :</span>
     <button class="fort" id="connecte">Je suis connecté</button>
   </div>
+  <div id="blocage" class="rang alertes" style="margin:.75rem 0;padding:.7rem;border-radius:7px" role="alert" hidden>
+    <span style="flex:1 1 20rem"><strong>En pause : </strong><span id="blocage-texte"></span></span>
+    <button class="fort" id="reprendre">Reprendre</button>
+  </div>
   <progress id="barre" max="1" value="0" aria-label="Avancement"></progress>
   <pre id="journal" tabindex="0"></pre>
 </div>
@@ -194,11 +198,14 @@ main:has(#vue-affaires:not([hidden])){max-width:1600px}
     <h2>Relever les listes cochées</h2>
     <p class="doux">Cardmarket s'ouvre d'abord pour que tu te connectes. Le relevé continue tout seul dès que ta session est ouverte.</p>
     <div class="rang">
+      <label><input type="checkbox" id="fond"> Continuer en arrière-plan après la première carte</label>
+      <label>Me prévenir si une page bloque depuis <input type="number" id="delai" min="10" max="600" step="5" style="width:4.5rem"> s</label>
       <label><input type="checkbox" id="manuel"> Faire Ctrl+S moi-même</label>
     </div>
     <p class="doux petit"><strong>Mettre à jour</strong> relit chaque liste, puis relève seulement les cartes ajoutées ou dont les prix ont plus de 24 h. <strong>Tout refaire</strong> relève toutes les cartes.</p>
     <p class="doux petit"><strong>Offres à lire</strong>, liste par liste. « Bas du marché » s'arrête quand une offre coûte plus que la moins chère plus une lettre suivie : assez pour le panier le moins cher quand la liste ne demande qu'un état. « Toutes » lit jusqu'à la dernière : mieux pour comparer les états dans « Bonnes affaires », ou si tu limites ou exclus des vendeurs.</p>
-    <p class="doux petit">Pendant le relevé, les pages s'ouvrent et se ferment toutes seules. Si l'une ne s'affiche pas ou te demande de te reconnecter, règle-le et rafraîchis-la : le relevé attend, puis reprend. Sinon, ne touche ni au clavier ni à la souris.</p>
+    <p class="doux petit"><strong>En arrière-plan</strong> : reste devant l'écran pour la connexion, les listes et la première carte. Une notification te dit ensuite que tu peux faire autre chose, et une autre te rappelle s'il faut revenir. La fenêtre du relevé se range en bas à droite de l'écran ; si tu la réduis, elle y retourne. Laisse la session Windows ouverte.</p>
+    <p class="doux petit"><strong>Sans arrière-plan</strong>, ne touche ni au clavier ni à la souris pendant tout le relevé. Dans les deux cas, si une page ne s'affiche pas ou te demande de te reconnecter, règle-le et rafraîchis-la : le relevé attend, puis reprend.</p>
     <div class="rang" style="margin-top:.75rem">
       <button class="fort" data-lancer="maj">Mettre à jour</button>
       <button data-lancer="tout">Tout refaire</button>
@@ -631,12 +638,17 @@ function boutonRemplir(lignes) {
     })}, reste.length ? `Ajouter ${reste.length > 1 ? "ces " + reste.length + " cartes" : "cette carte"} au panier Cardmarket` : "Tout est dans le panier Cardmarket"),
     h("span", {className: "doux petit"}, "Les cartes déjà cochées sont ignorées. Rien n'est acheté : tu valides la commande toi-même sur le site."));
 }
+const lancement = {fond: true, delai: 30, ...lire("lancement", {})};
+$("#fond").checked = lancement.fond; $("#delai").value = lancement.delai;
+$("#fond").onchange = $("#delai").onchange = () => garder("lancement", {fond: $("#fond").checked, delai: Math.min(600, Math.max(10, parseInt($("#delai").value) || 30))});
+$("#manuel").onchange = () => { $("#fond").disabled = $("#manuel").checked; };
+$("#reprendre").onclick = tenter(async () => { await api("releve/reprendre", {}); suivre(); });
 const boutonsLancer = $$("[data-lancer]");
 boutonsLancer.forEach(b => b.onclick = async () => {
   info(""); boutonsLancer.forEach(x => x.disabled = true);
   try {
     await api("releve", {listes: etat.listes.map(l => l.cle).filter(k => !ignorees.has(k)), tout: b.dataset.lancer === "tout",
-      manuel: $("#manuel").checked});
+      manuel: $("#manuel").checked, fond: $("#fond").checked, delai: parseInt($("#delai").value) || 30});
     lues = 0; $("#journal").textContent = ""; enCours = true; suivre();
   } catch (e) { info(e.message, true); boutonsLancer.forEach(x => x.disabled = false); }
 });
@@ -656,6 +668,8 @@ async function suivre() {
     $("#barre").max = r.total || 1; $("#barre").value = r.reussi ? r.total || 1 : r.fait;
     $("#compte-releve").textContent = r.total ? `${r.fait} sur ${pluriel(r.total, "carte")}` : "";
     $("#connexion").hidden = !r.connexion;
+    $("#blocage").hidden = !r.blocage; $("#reprendre").hidden = !r.reprendre;
+    if ($("#blocage-texte").textContent !== r.blocage) $("#blocage-texte").textContent = r.blocage;
     $("#titre-releve").textContent = r.connexion ? "En attente de ta connexion" : r.arret ? "Arrêt demandé…" : r.genre === "panier" ? (r.en_cours ? "Ajout au panier Cardmarket" : r.reussi ? "Toutes les cartes sont dans ton panier Cardmarket" : "Ajout au panier incomplet : regarde les lignes marquées d'un « ! »")
       : r.en_cours ? "Relevé en cours" : r.reussi ? "Relevé terminé" : "Relevé incomplet";
     boutonsLancer.forEach(x => x.disabled = r.en_cours); $("#stop").hidden = !r.en_cours; $("#stop").disabled = r.arret;

@@ -29,6 +29,11 @@ from pathlib import Path
 
 RACINE = Path(__file__).resolve().parent
 DOSSIER = RACINE / "Panier"
+PAGE_RELAIS = """<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="referrer" content="no-referrer">
+<title>%s</title><body style="font:16px 'Segoe UI',sans-serif;padding:2rem;max-width:40rem">
+<h1 style="font-size:1.2rem">Fenêtre du relevé</h1>
+<p>Cette fenêtre passe toute seule d'une carte à l'autre. Laisse-la ouverte et utilise une autre fenêtre pour naviguer.</p>
+<p><a id="suivante" href="/relais/suivante" rel="noreferrer">Carte suivante</a></p></body></html>"""
 PORT = 8770
 INACTIVITE = 2 * 3600          # secondes sans requête avant l'arrêt du serveur
 LIMITE_CALCUL = 60             # secondes au maximum par calcul de panier
@@ -100,6 +105,7 @@ class Releve:
         self.fil, self.stop = None, threading.Event()
         self.lignes, self.reste, self.fait, self.total, self.reussi = [], "", 0, 0, None
         self.genre, self.numero, self.ajouts = "releve", 0, []
+        self.automate = self.relais = None
 
     @property
     def en_cours(self):
@@ -126,10 +132,20 @@ class Releve:
             self.fil = threading.Thread(target=self._travailler, args=(travail,), daemon=True)
             self.fil.start()
 
-    def relever(self, sources, tout, manuel):
-        self.lancer("releve", lambda automate: scrap.scraper(
-            sources, tout, Path.home() / "Downloads", attente=0, automate=None if manuel else automate,
-            arret=self.stop.is_set, connexion=self.connexion))
+    def relever(self, sources, tout, manuel, adresse="", delai=scrap.DELAI_ALERTE):
+        """adresse : celle du cockpit, pour continuer en arrière-plan ; vide pour rester au premier plan."""
+        def travail(automate):
+            self.relais = scrap.Relais(adresse + "relais") if adresse and automate and not manuel else None
+            if automate:
+                automate.delai = delai
+            reussi = scrap.scraper(
+                sources, tout, Path.home() / "Downloads", attente=0, automate=None if manuel else automate,
+                arret=self.stop.is_set, connexion=self.connexion, relais=self.relais)
+            if self.relais and not self.stop.is_set():
+                scrap.notifier("Relevé terminé" if reussi else "Relevé incomplet",
+                               "Tes listes sont à jour." if reussi else "Regarde le journal dans le cockpit.")
+            return reussi
+        self.lancer("releve", travail)
 
     def remplir(self, articles):
         def suivi(article, fait, message):
@@ -141,8 +157,12 @@ class Releve:
     def _travailler(self, travail):
         moi = threading.get_ident()
         self.sortie.fils[moi] = self.ecrire
+        self.relais = None
         try:
-            self.reussi = travail(scrap.Automate(scrap.Windows()) if sys.platform == "win32" else None)
+            self.automate = scrap.Automate(scrap.Windows()) if sys.platform == "win32" else None
+            if self.automate:
+                self.automate.notifier = scrap.notifier
+            self.reussi = travail(self.automate)
             if self.reussi:
                 self.fait = self.total
         except Exception as e:
@@ -156,6 +176,7 @@ class Releve:
     def etat(self, depuis=0):
         return {"en_cours": self.en_cours, "arret": self.stop.is_set() and self.en_cours,
                 "connexion": self.en_cours and self.connexion.attend, "fait": self.fait,
+                "blocage": self.automate.blocage if self.en_cours and self.automate else "", "reprendre": bool(self.relais),
                 "genre": self.genre, "numero": self.numero, "ajouts": self.ajouts,
                 "total": self.total, "reussi": self.reussi, "lignes": self.lignes[depuis:], "n": len(self.lignes)}
 
@@ -182,6 +203,7 @@ class Cockpit:
         self.calculs = threading.Semaphore(2)  # calculs simultanés
         self.demande = 0                       # dernière demande de calcul reçue
         self.cache = {}
+        self.adresse = ""                      # http://127.0.0.1:port/, posée au démarrage
 
     def etat(self):
         listes, listings, cartes = scrap.lire_listes(), scrap.lire_listings(), []
@@ -252,7 +274,12 @@ class Cockpit:
                 scrap.verifier_source(s)
             except ValueError as e:
                 raise Erreur(str(e))
-        self.releve.relever(sources, bool(corps.get("tout")), bool(corps.get("manuel")))
+        try:
+            delai = min(600, max(10, int(corps.get("delai") or scrap.DELAI_ALERTE)))
+        except (TypeError, ValueError):
+            raise Erreur("Délai illisible.")
+        self.releve.relever(sources, bool(corps.get("tout")), bool(corps.get("manuel")),
+                            self.adresse if corps.get("fond") else "", delai)
         return self.releve.etat()
 
     def remplir_panier(self, corps):
@@ -277,6 +304,11 @@ class Cockpit:
 
     def arreter_releve(self, corps):
         self.releve.stop.set()
+        return self.releve.etat()
+
+    def reprendre(self, corps):
+        if self.releve.relais:
+            self.releve.relais.reprendre.set()
         return self.releve.etat()
 
     def confirmer_connexion(self, corps):
@@ -406,11 +438,13 @@ class Requete(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-    def envoyer(self, code, contenu, genre="application/json; charset=utf-8"):
+    def envoyer(self, code, contenu, genre="application/json; charset=utf-8", vers=None):
         brut = contenu if isinstance(contenu, bytes) else json.dumps(contenu, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", genre)
         self.send_header("Content-Length", str(len(brut)))
+        if vers:
+            self.send_header("Location", vers)
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy",
@@ -445,6 +479,12 @@ class Requete(BaseHTTPRequestHandler):
         c = self.cockpit
         if chemin == "/":
             return self.envoyer(200, (RACINE / "cockpit.html").read_bytes(), "text/html; charset=utf-8")
+        if chemin.startswith("/relais"):
+            self.server.derniere_requete = time.monotonic()
+            cible = c.releve.relais.cible if c.releve.relais and c.releve.en_cours else ""
+            if chemin == "/relais/suivante" and cible.startswith("https://www.cardmarket.com/"):
+                return self.envoyer(302, b"", "text/html; charset=utf-8", cible)
+            return self.envoyer(200, (PAGE_RELAIS % scrap.TITRE_RELAIS).encode("utf-8"), "text/html; charset=utf-8")
         if chemin == "/api/ping":
             return self.traiter(lambda: {"cockpit": str(RACINE), "version": VERSION})
         if chemin == "/api/releve":
@@ -469,6 +509,7 @@ class Requete(BaseHTTPRequestHandler):
         actions = {"/api/listes": c.ajouter_liste, "/api/liste": c.modifier_liste, "/api/releve": c.lancer_releve,
                    "/api/remplir": c.remplir_panier,
                    "/api/releve/stop": c.arreter_releve,
+                   "/api/releve/reprendre": c.reprendre,
                    "/api/releve/connecte": c.confirmer_connexion, "/api/parcourir": c.parcourir, "/api/panier": c.panier,
                    "/api/affaires": c.affaires,
                    "/api/vendeurs": c.corriger_vendeur, "/api/frais": c.enregistrer_frais, "/api/quitter": self.quitter,
@@ -555,6 +596,7 @@ def main():
         return
     print(f"Cockpit : {adresse}")
     Requete.cockpit = Cockpit(sys.stdout)
+    Requete.cockpit.adresse = adresse
     serveur.derniere_requete = time.monotonic()
 
     def surveiller():
