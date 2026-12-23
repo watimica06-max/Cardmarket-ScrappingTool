@@ -70,6 +70,11 @@ main:has(#vue-affaires:not([hidden])){max-width:1600px}
 .multi summary::-webkit-details-marker{display:none}.multi summary::after{content:" ▾";color:var(--doux)}.multi.filtre summary{border-color:var(--accent);background:var(--pale)}
 .multi>div{position:absolute;z-index:1;left:0;top:calc(100% + .25rem);min-width:100%;width:max-content;max-width:min(18rem,80vw);max-height:20rem;overflow:auto;display:grid;gap:.45rem;padding:.7rem;
  background:var(--carte);border:1px solid var(--trait);border-radius:7px;box-shadow:0 6px 20px #0003}
+tr.planb td{border-top-style:dashed;background:var(--fond)}tr.planb td.nom{padding-left:1.2rem}
+.avis{font-weight:600}.avis.oui{background:var(--accent);color:var(--sur-accent)}.avis.non{background:none;border:1px solid var(--trait);color:var(--doux)}
+.bloc.garde{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+select.corriger{max-width:8.5rem;padding:.2rem .4rem}
+.mot{font-style:italic;overflow-wrap:anywhere}
 .colis{border-top:1px solid var(--trait);padding:.6rem 0}.colis ul{list-style:none;margin:.3rem 0 0;padding:0}
 .colis li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:.5rem;align-items:center;padding:.2rem 0}
 .colis li.fait a{opacity:.5;text-decoration:line-through}
@@ -83,6 +88,7 @@ main:has(#vue-affaires:not([hidden])){max-width:1600px}
   <h1>Cockpit cartes</h1>
   <nav id="nav" aria-label="Modules">
     <button data-vue="panier">Panier</button>
+    <button data-vue="colis">Colis à prendre</button>
     <button data-vue="affaires">Bonnes affaires</button>
     <button data-vue="releve">Listes et relevé</button>
     <button data-vue="vendeurs">Vendeurs</button>
@@ -144,6 +150,40 @@ main:has(#vue-affaires:not([hidden])){max-width:1600px}
   </div>
 </section>
 
+<section id="vue-colis" hidden>
+  <form id="reglages-colis" class="bloc">
+    <h2>Colis à prendre</h2>
+    <p class="doux">Les colis qui valent le coup aujourd'hui, choisis tous ensemble parmi toutes tes listes. Aucune carte n'est obligatoire : celles sans bon plan attendent, avec un prix cible.</p>
+    <div class="rang" style="margin:.7rem 0">
+      <label>Budget <input type="number" id="k-budget" min="0" step="5" placeholder="∞" style="width:5.5rem"> €, port compris</label>
+      <label>Prix par carte, de <input type="number" id="k-prix_min" min="0" step="0.5" placeholder="0" style="width:4.5rem"> à <input type="number" id="k-prix_max" min="0" step="1" placeholder="∞" style="width:5rem"> €</label>
+      <label>Gain min. <input type="number" id="k-gain" min="0" step="0.5" style="width:4.5rem"> € par colis</label>
+      <label>Au moins <input type="number" id="k-cartes_min" min="1" max="40" style="width:4rem"> carte(s) par colis</label>
+      <label>Au plus <input type="number" id="k-colis_max" min="0" step="1" placeholder="∞" style="width:4rem"> colis</label>
+    </div>
+    <div class="rang" style="margin:.7rem 0">
+      <details class="multi" id="k-listes"><summary></summary><div></div></details>
+      <details class="multi" id="k-etats"><summary></summary><div></div></details>
+      <label>Reverse <select id="k-reverses"><option value="">acceptées</option><option value="sans">refusées</option><option value="seules">seulement</option></select></label>
+      <label><input type="checkbox" id="k-nouveaux"> Accepter les nouveaux vendeurs</label>
+    </div>
+    <details class="petit"><summary>Valeur des états et seuils</summary>
+      <p>Quand une PO vaut 1 €, je paierais jusqu'à :</p>
+      <div class="rang" id="k-bonus" style="margin:.4rem 0"></div>
+      <div class="rang" style="margin:.6rem 0">
+        <label>Vraie affaire : au moins <input type="number" id="k-affaire" min="0" max="95" step="5" style="width:4.5rem"> % et <input type="number" id="k-ecart" min="0" step="0.5" style="width:4.5rem"> € sous sa valeur</label>
+        <label>Complément : économise au moins <input type="number" id="k-complement" min="0" step="5" style="width:4.5rem"> % de son prix</label>
+        <label>Jamais plus de <input type="number" id="k-fois" min="0" step="0.5" style="width:4.5rem"> × la moins chère tous états</label>
+        <label>Je prends d'habitude <input type="number" id="k-par_colis" min="1" max="50" style="width:4rem"> cartes par vendeur</label>
+      </div>
+      <p class="doux">Valeur d'une carte = ce qu'elle coûte sans chance particulière : le 3e vendeur le moins cher à état égal, part de port comprise. Gain d'un colis = valeur de ses cartes − prix − port. Chaque colis contient au moins une vraie affaire.</p>
+    </details>
+    <div class="rang" style="margin-top:.7rem"><button type="submit" class="fort" id="k-chercher">Recalculer</button><button type="button" class="lien" id="k-depart">Revenir aux réglages de départ</button><span id="k-info" class="petit" role="status"></span></div>
+  </form>
+  <div id="zone-colis" aria-live="polite"></div>
+  <div id="zone-corrections"></div>
+</section>
+
 <section id="vue-affaires" hidden>
   <div class="affaires">
     <div>
@@ -162,6 +202,8 @@ main:has(#vue-affaires:not([hidden])){max-width:1600px}
           <label title="Ne s'applique pas aux cartes moins chères que les états inférieurs : elles sont déjà anormales">et <input type="number" id="a-pct" min="0" max="99" step="1" style="width:4.5rem"> %</label>
           <label title="Nombre d'autres vendeurs dont le prix est à ce niveau, ou jusqu'à 50 % au-dessus">Confirmé par <input type="number" id="a-appuis" min="1" max="20" style="width:4rem"> vendeurs min.</label>
           <label title="Deuxième état inférieur en vente. Vaut pour toutes les cartes, sauf les Reverse au prix d'une normale">Au plus <input type="number" id="a-etat_max" min="1" max="20" step="0.1" style="width:4.5rem"> × le prix deux états en dessous <span id="ex-etat" class="doux petit"></span></label>
+          <label title="Port compris, face à la carte la moins chère sans défaut signalé, quel que soit son état. Une Reverse est aussi comparée aux normales, sauf si ta liste l'exige. S'applique tout de suite, ici et aux avis ; 0 pour ne rien écarter">Je paie au plus <input type="number" id="a-mieux_fois" min="0" max="50" step="0.5" style="width:4.5rem"> × la moins chère, tous états</label>
+          <label title="Une PO à 2 € n'a pas d'intérêt si une GD est à 3 €. S'applique tout de suite ; 0 pour ne rien écarter">Écarter si un meilleur état coûte au plus <input type="number" id="a-mieux_euros" min="0" max="100" step="0.5" style="width:4.5rem"> € et <input type="number" id="a-mieux_pct" min="0" max="500" step="5" style="width:4.5rem"> % de plus</label>
           <label>Prix max. <input type="number" id="a-prix_max" min="0" step="1" placeholder="∞" style="width:5rem"> €</label>
           <button type="submit" class="fort" id="chercher">Chercher les bonnes affaires</button>
         </div>
@@ -296,7 +338,7 @@ let ignorees = new Set(lire("sans-releve", []));   // listes décochées dans le
 let ajouts = new Map();                            // carte complémentaire cochée -> vendeur
 
 /* ---------- navigation */
-const vues = {panier: null, affaires: () => montrerAffaires(), releve: null, vendeurs: () => chargerVendeurs(), frais: () => chargerFrais()};
+const vues = {panier: null, colis: () => montrerColis(), affaires: () => montrerAffaires(), releve: null, vendeurs: () => chargerVendeurs(), frais: () => chargerFrais()};
 function aller(vue) {
   if (!(vue in vues)) vue = "panier";
   for (const v in vues) $("#vue-" + v).hidden = v !== vue;
@@ -495,7 +537,7 @@ function dessinerResultat() {
           }})),
           h("td", {}, lien(x.lien, x.carte), x.reverse ? " · Reverse" : "",
             ajoutee ? h("div", {className: "petit"}, `De ${nomsListes(x.lien)} `, h("button", {className: "lien", onclick: () => { ajouts.delete(x.lien); dessinerResultat(); }}, "Retirer")) : ""),
-          h("td", {}, `${x.etat} · ${x.langue}`),
+          h("td", {}, `${x.etat} · ${x.langue}`), h("td", {}, menuCorriger({...x, nom: x.carte, vendeur: v.nom})),
           h("td", {className: "n"}, `${x.quantite} × ${euros(x.prix)}`));
         return tr;
       })))))),
@@ -509,6 +551,7 @@ function changer() {
   if (!$("#vue-affaires").hidden) tenter(montrerAffaires)();
   $("#nb-cartes").textContent = `${choisies().length} sur ${proposees().length}`;
   resultats = {}; dessinerExclus(); dessinerModes(); dessinerResultat();
+  if ($("#vue-colis").hidden) resColis = null;                 // vendeurs exclus, suivi : le module Colis en dépend
   clearTimeout(attente); attente = setTimeout(calculer, 600);
 }
 async function calculer() {
@@ -549,6 +592,7 @@ async function chargerEtat() {
   dessinerListes(); dessinerActives();
   dessinerCartes();
   if (etat.cartes.length) changer(); else resultats = {};
+  resColis = null; if (!$("#vue-colis").hidden) await montrerColis();
 }
 
 /* ---------- relevé */
@@ -614,7 +658,7 @@ $$("[data-parcourir]").forEach(b => b.onclick = tenter(async () => {
 let lues = 0, enCours = false, sonde, travail = null;       // travail : dernier état reçu du relevé ou de l'ajout
 function montrerSuivi() {
   const vue = Object.keys(vues).find(v => !$("#vue-" + v).hidden);
-  $("#suivi-releve").hidden = !travail || !travail.n && !travail.en_cours || !(travail.genre === "panier" ? ["panier", "affaires"] : ["releve"]).includes(vue);
+  $("#suivi-releve").hidden = !travail || !travail.n && !travail.en_cours || !(travail.genre === "panier" ? ["panier", "colis", "affaires"] : ["releve"]).includes(vue);
 }
 /* Coche les cartes que le site a confirmées, une seule fois : tu peux ensuite les décocher. */
 function noterAjouts(r) {
@@ -623,7 +667,7 @@ function noterAjouts(r) {
   if (r.ajouts.length <= deja) return;
   r.ajouts.slice(deja).filter(a => a.fait > 0).forEach(a => achetees.add(a.cle));
   garder("achetees", [...achetees]); garder("ajouts-recus", {numero: r.numero, n: r.ajouts.length});
-  dessinerResultat(); if (marche) dessinerPanierAffaires();
+  dessinerResultat(); if (resColis) dessinerColis(); if (marche) dessinerPanierAffaires();
 }
 /* Envoie au panier Cardmarket les lignes pas encore cochées. lignes : [{cle, nom, lien, vendeur, etat, langue, reverse, prix, quantite}] */
 function boutonRemplir(lignes) {
@@ -678,11 +722,160 @@ async function suivre() {
     const fini = enCours && !r.en_cours;
     enCours = r.en_cours;
     if (fini && r.genre === "panier") dire(r.reussi ? "Toutes les cartes sont dans ton panier Cardmarket." : "Certaines cartes n'ont pas été ajoutées : regarde le journal.");
-    else if (fini) { dire(r.reussi ? "Relevé terminé." : "Relevé arrêté ou incomplet : regarde le journal."); await chargerEtat(); }
-    if (change) { dessinerResultat(); if (marche) dessinerPanierAffaires(); }
+    else if (fini) { dire(r.reussi ? "Relevé terminé." : "Relevé arrêté ou incomplet : regarde le journal."); resColis = null; await chargerEtat(); }
+    if (change) { dessinerResultat(); if (resColis) dessinerColis(); if (marche) dessinerPanierAffaires(); }
   } catch (e) { /* le voyant l'indique déjà */ }
   sonde = setTimeout(suivre, enCours ? 1500 : 20000);
 }
+
+/* ---------- corrections : ce que tu apprends d'une offre par une photo ou un message */
+let corrections = [];
+const TEXTE_AVIS = avis => avis === "ecarter" ? "écartée" : avis === "ok" ? "état vérifié" : `plutôt ${avis}`;
+const ETATS_CARTE = ["MT", "NM", "EX", "GD", "LP", "PL", "PO"];
+/* x : {vendeur, nom, lien, etat, langue, reverse, prix, verif} */
+function menuCorriger(x) {
+  const choix = [["", x.verif ? "Corrigée…" : "Corriger…"], ["ecarter", "Écarter : abîmée ou pas conforme"],
+    ...ETATS_CARTE.filter(e => e !== x.etat).map(e => [e, `C'est plutôt une ${e}`]), ["ok", "Vérifiée : l'état est bon"], ...(x.verif ? [["annuler", "Annuler la correction"]] : [])];
+  return h("select", {className: "petit corriger", "aria-label": `Corriger ${x.nom} chez ${x.vendeur}`, title: "Après une photo ou un message du vendeur. La correction reste, même après un nouveau relevé",
+    onchange: tenter(async e => { const avis = e.target.value; e.target.value = ""; if (avis) await corriger(x, avis === "annuler" ? "" : avis); })}, choix.map(([v, t]) => h("option", {value: v}, t)));
+}
+async function corriger(x, avis) {
+  corrections = (await api("correction", {vendeur: x.vendeur, nom: x.nom, lien: x.lien, etat: x.etat, langue: x.langue, reverse: x.reverse, prix: x.prix, avis})).corrections;
+  dire(avis ? `${x.nom} chez ${x.vendeur} : ${TEXTE_AVIS(avis)}. Je recalcule.` : "Correction annulée. Je recalcule.");
+  const vue = Object.keys(vues).find(v => !$("#vue-" + v).hidden), avaitMarche = !!marche;
+  resColis = marche = null; resultats = {};                    // chaque module se recalcule quand on y revient
+  if (vue === "colis") await chercherColis();
+  else if (vue === "affaires" && avaitMarche) await chercherAffaires(true);
+  else if (vue === "panier") changer();
+  dessinerCorrections();
+}
+const puceVerif = verif => verif ? h("span", {className: "puce", style: "margin-left:.3rem"}, verif === "ok" ? "vérifiée" : `annoncée ${verif}`) : "";
+function dessinerCorrections() {
+  $("#zone-corrections").replaceChildren(corrections.length ? h("details", {className: "bloc"}, h("summary", {}, `Offres corrigées à la main (${corrections.length})`),
+    h("div", {className: "defile"}, h("table", {}, h("tbody", {}, [...corrections].reverse().map(c => h("tr", {}, h("td", {}, lien(c.lien, c.nom), c.reverse ? " · Reverse" : ""), h("td", {}, c.vendeur),
+      h("td", {}, `${c.etat} à ${euros(c.prix)}`), h("td", {}, h("strong", {}, TEXTE_AVIS(c.avis)), h("span", {className: "doux petit"}, `, le ${c.date}`)),
+      h("td", {className: "n"}, h("button", {className: "lien", onclick: tenter(() => corriger(c, ""))}, "Annuler")))))))) : "");
+}
+
+/* ---------- colis à prendre */
+let resColis = null, triColis = "gain", attenteVue = 30, tourColis = 0, attenteCalcul;
+const DEPART_K = {budget: 0, prix_min: 0, prix_max: 0, gain: 2, cartes_min: 1, colis_max: 0, affaire: 30, ecart: 1, complement: 15, fois: 2, par_colis: 3, listes: [], etats: [], reverses: "", nouveaux: true,
+  bonus: {MT: 2, NM: 1.85, EX: 1.7, GD: 1.5, LP: 1.3, PL: 1.15, PO: 1}};
+let reglagesK = {...DEPART_K, ...lire("colis", {})};
+reglagesK.bonus = {...DEPART_K.bonus, ...reglagesK.bonus};
+let gardes = lire("colis-gardes", []);                         // colis figés : [{vendeur, lignes}]
+/* Cartes à ne pas proposer : adresse -> {nom, quoi: "jamais" | "jour" | "commandee", date} */
+let sansAchat = new Map(lire("sans-achat", []).map(([c, v]) => [c, typeof v === "string" ? {nom: v, quoi: "jamais"} : v]));
+const aujourdhui = () => new Date().toLocaleDateString("fr-CA");
+const noterSansAchat = () => garder("sans-achat", [...sansAchat]);
+function oublierHier() { for (const [c, v] of sansAchat) if (v.quoi === "jour" && v.date !== aujourdhui()) sansAchat.delete(c); noterSansAchat(); }
+const MIN_K = {cartes_min: 1, par_colis: 1}, SANS_LIMITE = ["budget", "prix_min", "prix_max", "colis_max"];
+const CHAMPS_K = ["budget", "prix_min", "prix_max", "gain", "cartes_min", "colis_max", "affaire", "ecart", "complement", "fois", "par_colis"];
+for (const k of CHAMPS_K) $("#k-" + k).onchange = e => { reglagesK[k] = Math.max(MIN_K[k] || 0, parseFloat(e.target.value) || 0); noterK(); };
+$("#k-reverses").onchange = e => { reglagesK.reverses = e.target.value; noterK(); };
+$("#k-nouveaux").onchange = e => { reglagesK.nouveaux = e.target.checked; noterK(); };
+$("#k-depart").onclick = () => { reglagesK = structuredClone(DEPART_K); remplirK(); noterK(); };
+function remplirK() {
+  for (const k of CHAMPS_K) $("#k-" + k).value = reglagesK[k] || (SANS_LIMITE.includes(k) ? "" : 0);
+  $("#k-reverses").value = reglagesK.reverses; $("#k-nouveaux").checked = reglagesK.nouveaux;
+  $("#k-bonus").replaceChildren(...ETATS_CARTE.filter(e => e !== "PO").reverse().map(e => h("label", {}, `${e} `, h("input", {type: "number", min: 0.1, max: 20, step: 0.05, value: reglagesK.bonus[e], style: "width:4.8rem",
+    onchange: x => { reglagesK.bonus[e] = Math.max(0.1, parseFloat(x.target.value) || 1); noterK(); }}), "€")));
+  menuK("listes", "Liste", "toutes", etat.listes.map(l => [l.cle, l.nom]));
+  menuK("etats", "États achetés", "tous", ETATS_CARTE.map(e => [e, e]));
+}
+/* Tout changement relance le calcul, une fois que tu as fini de cliquer. */
+function noterK() { garder("colis", reglagesK); clearTimeout(attenteCalcul); attenteCalcul = setTimeout(tenter(chercherColis), 500); }
+function menuK(k, titre, tout, choix) {
+  const menu = $("#k-" + k), titrer = () => {
+    const noms = choix.filter(([v]) => reglagesK[k].includes(v)).map(([, n]) => n);
+    menu.querySelector("summary").textContent = `${titre} : ${!noms.length ? tout : k === "listes" && noms.length > 1 ? noms.length + " choisies" : noms.join(", ")}`; menu.classList.toggle("filtre", noms.length > 0); };
+  reglagesK[k] = reglagesK[k].filter(v => choix.some(([c]) => c === v));
+  const cases = choix.map(([v]) => h("input", {type: "checkbox", value: v, checked: reglagesK[k].includes(v), onchange: () => { reglagesK[k] = cases.filter(c => c.checked).map(c => c.value); titrer(); noterK(); }}));
+  menu.querySelector("div").replaceChildren(...choix.map(([, nom], i) => h("label", {}, cases[i], nom))); titrer();
+}
+async function montrerColis() {
+  if (!etat.modes.length) return;                              // page pas encore chargée : chargerEtat rappelle
+  remplirK(); oublierHier();
+  corrections = (await api("corrections")).corrections; dessinerCorrections(); dessinerColis();
+  if (!resColis && etat.cartes.some(c => c.releve)) await chercherColis();
+}
+async function chercherColis() {
+  clearTimeout(attenteCalcul); oublierHier();
+  const moi = ++tourColis, listes = etat.listes.filter(l => !reglagesK.listes.length || reglagesK.listes.includes(l.cle));
+  const cartes = [...contenu(listes).keys()].filter(l => !sansAchat.has(chemin(l)));
+  $("#k-info").textContent = "Calcul en cours…"; $("#zone-colis").classList.add("fige");
+  try {
+    const r = await api("colis", {...reglagesK, gardes, cartes, suivi: reglages.suivi, ventes_nouveau: reglages.ventes_nouveau, sans_nouveaux: reglages.sans_nouveaux || !reglagesK.nouveaux, exclus: reglages.exclus});
+    if (moi !== tourColis) return;                             // une demande plus récente est partie
+    resColis = r; dessinerColis();
+  } finally { if (moi === tourColis) { $("#k-info").textContent = ""; $("#zone-colis").classList.remove("fige"); } }
+}
+$("#reglages-colis").onsubmit = e => { e.preventDefault(); tenter(chercherColis)(); };
+/* Met une carte de côté : pour aujourd'hui, pour de bon, ou parce qu'elle est commandée. */
+function mettreDeCote(x, quoi) { sansAchat.set(chemin(x.lien), {nom: x.carte, quoi, date: aujourdhui()}); noterSansAchat(); return chercherColis(); }
+const menuCote = x => h("select", {className: "petit corriger", "aria-label": `Ne pas acheter ${x.carte}`, onchange: tenter(e => mettreDeCote(x, e.target.value))},
+  [["", "Ne pas acheter…"], ["jour", "Pas aujourd'hui"], ["jamais", "Jamais"], ["commandee", "Je l'ai déjà"]].map(([v, t]) => h("option", {value: v}, t)));
+const noterGardes = () => { garder("colis-gardes", gardes); return chercherColis(); };
+const garderColis = c => { gardes = [...gardes.filter(g => g.vendeur !== c.nom), {vendeur: c.nom, lignes: c.lignes.map(({carte, lien, etat, langue, reverse, prix, quantite}) => ({carte, lien, etat, langue, reverse, prix, quantite}))}]; return noterGardes(); };
+const libererColis = c => { gardes = gardes.filter(g => g.vendeur !== c.nom); return noterGardes(); };
+function retirerDuColis(c, x) {
+  const lignes = c.lignes.filter(l => l !== x);
+  return lignes.length ? garderColis({nom: c.nom, lignes}) : libererColis(c);
+}
+function commander(c) {
+  for (const x of c.lignes) sansAchat.set(chemin(x.lien), {nom: x.carte, quoi: "commandee", date: aujourdhui()});
+  noterSansAchat(); dire(`${pluriel(c.lignes.length, "carte")} de ${c.nom} : déjà commandées, je ne les propose plus.`); return libererColis(c);
+}
+function dessinerColis() {
+  const zone = $("#zone-colis"), r = resColis;
+  if (!r) return zone.replaceChildren(h("div", {className: "bloc doux"}, etat.cartes.some(c => c.releve) ? "Calcul en cours…" : "Relève d'abord une liste."));
+  const tri = {gain: (a, b) => b.gain - a.gain, pct: (a, b) => b.gain / b.valeur - a.gain / a.valeur, cartes: (a, b) => b.lignes.length - a.lignes.length || b.gain - a.gain, total: (a, b) => a.prix + a.port - b.prix - b.port}[triColis];
+  const tous = [...r.gardes, ...[...r.colis].sort(tri)], estGarde = c => r.gardes.includes(c), somme = f => tous.reduce((s, c) => s + f(c), 0), nb = somme(c => c.lignes.reduce((s, x) => s + x.quantite, 0));
+  const autre = ([p, e, rev]) => `${e}${rev ? " Rev." : ""} ${p.toLocaleString("fr-FR", {minimumFractionDigits: 2})}`;
+  const colis = c => h("div", {className: "bloc" + (estGarde(c) ? " garde" : "")},
+    h("div", {className: "rang"}, h("h3", {}, lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(c.nom)}/Offers/Singles`, c.nom)),
+      c.nouveau ? h("span", {className: "puce attention"}, `Nouveau, ${c.ventes === "" ? "ventes inconnues" : pluriel(+c.ventes, "vente")}`) : h("span", {className: "doux petit"}, c.ventes === "" ? "" : pluriel(+c.ventes, "vente")),
+      estGarde(c) ? h("span", {className: "puce attention"}, "gardé") : "",
+      h("span", {className: "puce avis oui"}, `gain ${euros(c.gain)} (${c.valeur ? Math.round(c.gain / c.valeur * 100) : 0} %)`),
+      h("strong", {className: "pousse n"}, `${pluriel(c.lignes.length, "carte")}, ${euros(c.prix + c.port)}`), h("span", {className: "doux petit"}, `dont ${c.envoi} ${euros(c.port)}`),
+    ),
+    h("div", {className: "rang", style: "margin:.4rem 0"},
+      estGarde(c) ? h("button", {title: "Laisse de nouveau le calcul modifier ce colis", onclick: tenter(() => libererColis(c))}, "Ne plus garder")
+        : h("button", {title: "Fige ce colis, par exemple le temps d'une réponse du vendeur : le calcul s'adapte autour", onclick: tenter(() => garderColis(c))}, "Garder ce colis"),
+      h("button", {title: "Tu as passé la commande : ses cartes ne sont plus proposées", onclick: tenter(() => commander(c))}, "C'est commandé"),
+      estGarde(c) ? "" : h("button", {className: "lien petit", title: "Recalculer sans ce vendeur, ici et dans le module Panier", onclick: () => { reglages.exclus = [...reglages.exclus, c.nom]; changer(); tenter(chercherColis)(); }}, "Exclure ce vendeur")),
+    (c.disparues || []).length ? h("p", {className: "petit erreur"}, `Plus en vente ou écartée : ${c.disparues.join(", ")}. Le reste du colis est gardé.`) : "",
+    (c.changees || []).length ? h("p", {className: "petit"}, h("span", {className: "puce attention"}, "prix changé"), ` ${c.changees.join(", ")}`) : "",
+    h("div", {className: "defile"}, h("table", {}, entete(["Carte", ">Prix", ">Valeur", "Ailleurs (€)", ""]), h("tbody", {}, c.lignes.map(x => h("tr", {className: achetees.has(cleAchat(c, x)) ? "fait" : ""},
+      h("td", {}, lien(x.lien, x.carte), " ", h("span", {className: "puce"}, x.etat + (x.reverse ? " · Reverse" : "")), puceVerif(x.verif), x.affaire ? "" : h("span", {className: "doux petit"}, " complément"),
+        h("div", {className: "doux petit"}, `${nomsListes(x.lien)} · ${x.langue} · prix du ${x.releve.slice(0, 5)}`), mot({commentaire: x.commentaire, defauts: []})),
+      h("td", {className: "n"}, x.quantite > 1 ? `${x.quantite} × ` : "", euros(x.prix)), h("td", {className: "n"}, euros(x.valeur), h("div", {className: "doux petit"}, signe(x.prix - x.valeur))),
+      h("td", {className: "petit"}, x.ailleurs.map(autre).join(" · ")),
+      h("td", {className: "n"}, menuCorriger({...x, nom: x.carte, vendeur: c.nom}), h("div", {style: "margin-top:.3rem"}, estGarde(c) ? h("button", {className: "lien petit", title: "La carte pourra être reprise chez un autre vendeur", onclick: tenter(() => retirerDuColis(c, x))}, "Retirer du colis") : menuCote(x)))))))),
+    boutonRemplir(c.lignes.map(x => ({cle: cleAchat(c, x), nom: x.carte, lien: x.lien, vendeur: c.nom, etat: x.etat, langue: x.langue, reverse: x.reverse, prix: x.prix, quantite: x.quantite}))));
+  const RAISON = {"sans repère": "moins de 3 vendeurs, pas de prix de référence", port: "une bonne offre existe, mais le port mange le gain, ou tes limites sont atteintes", prix: "prix alignés"};
+  const choixTri = h("select", {onchange: e => { triColis = e.target.value; dessinerColis(); }}, [["gain", "gain en €"], ["pct", "gain en %"], ["cartes", "nombre de cartes"], ["total", "prix du colis"]].map(([v, t]) => h("option", {value: v}, t)));
+  choixTri.value = triColis;
+  zone.replaceChildren(h("div", {className: "bloc"},
+      h("div", {className: "rang"}, h("span", {className: "total"}, euros(somme(c => c.prix + c.port))), h("span", {}, `${pluriel(nb, "carte")} en ${tous.length} colis, dont ${euros(somme(c => c.port))} de port`),
+        h("span", {className: "puce" + (r.optimal ? "" : " attention")}, r.optimal ? "Meilleur choix avec ces réglages" : "Calcul interrompu, pas forcément le meilleur"), h("label", {className: "pousse"}, "Trier par ", choixTri)),
+      h("p", {className: "doux petit"}, `Avant d'acheter, demande une photo si l'enjeu en vaut la peine, puis utilise « Corriger » : l'offre est écartée ou jugée sur son vrai état, et tout se recalcule.`
+        + (r.commentaires ? " Les offres dont le commentaire annonce un défaut sont écartées d'office." : " Commentaires des vendeurs absents : refais un relevé, sinon une carte détruite peut passer pour une affaire.")),
+      r.depasse ? h("p", {className: "erreur"}, "Les colis gardés dépassent déjà ton budget : je n'en propose pas d'autre.") : "",
+      sansAchat.size ? h("details", {className: "petit"}, h("summary", {}, `${pluriel(sansAchat.size, "carte")} mise${sansAchat.size > 1 ? "s" : ""} de côté`),
+        [["jour", "Pas aujourd'hui"], ["jamais", "Jamais"], ["commandee", "Déjà commandées ou obtenues"]].map(([q, t]) => [t, [...sansAchat].filter(([, v]) => v.quoi === q)]).filter(([, l]) => l.length).map(([t, l]) => h("p", {}, `${t} : `,
+          ...l.map(([c, v]) => h("button", {className: "lien petit", title: "Proposer de nouveau cette carte", onclick: tenter(() => { sansAchat.delete(c); noterSansAchat(); return chercherColis(); })}, v.nom + " ✕"))))) : ""),
+    ...(tous.length ? tous.map(colis) : [h("div", {className: "bloc"}, "Aucun colis ne vaut le coup avec ces réglages. Tu peux attendre, ou baisser les seuils.")]),
+    h("details", {className: "bloc", open: attenteOuverte, ontoggle: e => { attenteOuverte = e.target.open; }}, h("summary", {}, h("strong", {}, `En attente : ${pluriel(r.attente.length, "carte")}`), h("span", {className: "doux"}, ", les plus proches de leur prix cible d'abord")),
+      h("div", {className: "defile"}, h("table", {}, entete(["Carte", "Offre la plus proche", "J'achète sous (€)", "Pourquoi attendre", ""]), h("tbody", {}, r.attente.slice(0, attenteVue).map(a => h("tr", {},
+        h("td", {}, lien(a.lien, a.carte), h("div", {className: "doux petit"}, nomsListes(a.lien))),
+        h("td", {}, a.proche ? [`${a.proche[1]}${a.proche[3] ? " Reverse" : ""} à ${euros(a.proche[0])}`, h("div", {className: "doux petit"}, `chez ${a.proche[2]}, ${pluriel(a.vendeurs, "vendeur")}`)] : "aucune offre"),
+        h("td", {className: "petit"}, ["PO", "PL", "LP", "GD", "EX"].filter(e => a.cibles[e] > 0).map(e => autre([a.cibles[e], e])).join(" · ") || "–"),
+        h("td", {className: "petit doux"}, a.rapport !== null && a.rapport <= 1 && a.raison === "prix" ? "bonne offre, mais écartée par tes filtres ou tes limites" : RAISON[a.raison], a.rapport > 1 ? ` (il faudrait ${Math.round((1 - 1 / a.rapport) * 100)} % de moins)` : ""),
+        h("td", {className: "n"}, menuCote(a))))))),
+      r.attente.length > attenteVue ? h("button", {onclick: () => { attenteVue += 100; dessinerColis(); }}, `Voir plus (encore ${r.attente.length - attenteVue})`) : ""));
+}
+let attenteOuverte = false;
 
 /* ---------- bonnes affaires */
 let marche = null, cleMarche = "", vendeurOuvert = null, combien = 50;
@@ -695,6 +888,14 @@ for (const [ancien, nouveau] of [["etat", "etats"], ["liste", "listes"]]) {     
 let criteres = {euros: 1, pct: 25, appuis: 2, prix_max: 0, etat_max: 2, reverse_plus: 50, entre_reverses: false,
   signaux: ["decroche", "inverse", "reverse", "rare"], ...lire("criteres-affaires", {})};
 if (lire("criteres-affaires", {}).signaux && !("etat_max" in lire("criteres-affaires", {}))) criteres.signaux.push("reverse");   // réglages d'avant cette règle
+let proximite = {euros: 1, pct: 50, fois: 2, ...lire("meilleur-etat", {})};     // meilleur état à peine plus cher : appliqué dans la page
+for (const k of ["euros", "pct", "fois"]) {
+  $("#a-mieux_" + k).value = proximite[k];
+  $("#a-mieux_" + k).onchange = e => { proximite[k] = Math.max(0, parseFloat(e.target.value) || 0); garder("meilleur-etat", proximite); combien = 50; dessinerAffaires(); };
+}
+let parColis = Math.max(1, +lire("cartes-par-colis", 3) || 3);       // cartes que tu prends d'habitude chez un même vendeur
+let carteOuverte = null;                                       // groupe dont on compare les vendeurs
+let deplies = new Set();                                       // cartes dont les plans B sont affichés
 const cleCriteres = () => JSON.stringify([criteres, reglages.suivi, reglages.ventes_nouveau]);   // le port dépend des réglages du panier
 const rangTexte = n => n + (n === 1 ? "er" : "e");
 const signe = x => (x > 0 ? "+" : x < 0 ? "−" : "") + euros(Math.abs(x));
@@ -724,26 +925,30 @@ function montrerAffaires() {
   $("#panier-affaires").replaceChildren(h("h2", {}, "Panier d'affaires"), h("p", {className: "doux"},
     panierA.size ? `${pluriel(panierA.size, "offre")} dans ton panier. Lance la recherche pour l'afficher avec les prix du dernier relevé.` : "Coche une carte pour commencer. Il reste séparé du module Panier."));
 }
-$("#criteres").onsubmit = async e => {
-  e.preventDefault();
+$("#criteres").onsubmit = e => { e.preventDefault(); return chercherAffaires(); };
+async function chercherAffaires(garderVue) {
   const bouton = $("#chercher"), cle = cleCriteres();
   if (!criteres.signaux.length) return dire("Coche au moins un type de bonne affaire.");
   bouton.disabled = true; bouton.textContent = "Recherche en cours…";
   try {
     charger(await api("affaires", {...criteres, suivi: reglages.suivi, ventes_nouveau: reglages.ventes_nouveau}));
-    cleMarche = cle; vendeurOuvert = null; combien = 50; montrerAffaires();
+    cleMarche = cle; if (!garderVue) { vendeurOuvert = carteOuverte = null; combien = 50; } montrerAffaires();
   } catch (erreur) {
     $("#zone-affaires").replaceChildren(h("p", {className: "erreur"}, `La recherche a échoué : ${erreur.message}`));
   } finally { bouton.disabled = false; bouton.textContent = "Chercher les bonnes affaires"; }
-};
+}
 function charger(d) {
   const m = {...d, offres: new Map(), groupes: new Map(), par: d.vendeurs.map(() => [])};
   m.vendeurs.forEach(v => { v.tranches = d.frais.map(([n, suivi, cout, envoi]) => [n, suivi ? 99999 : v.seuil, cout, envoi]); });
-  for (const [c, v, e, langue, reverse, prix, stock, suivant, rang, sur, rangT, surT, signaux] of d.offres) {
+  for (const [c, v, e, langue, reverse, prix, stock, suivant, rang, sur, rangT, surT, signaux, courant, commentaire, defauts, verif] of d.offres) {
     const carte = d.cartes[c], cle = [d.vendeurs[v].nom, carte.lien, e, langue, reverse, prix].join("|");
-    if (m.offres.has(cle)) { m.offres.get(cle).stock += stock; continue; }          // deux lignes identiques du même vendeur
-    const reference = Math.max(0, ...signaux.map(s => s[1]));
-    const o = {cle, carte, v, etat: e, niveau: d.etats.indexOf(e), langue, reverse, prix, stock, suivant, rang, sur, rangT, surT, signaux,
+    if (m.offres.has(cle)) {                                    // deux lignes identiques du même vendeur
+      const o = m.offres.get(cle); o.stock += stock; o.defauts = [...new Set([...o.defauts, ...defauts])];
+      if (commentaire && !o.commentaire.includes(commentaire)) o.commentaire = [o.commentaire, commentaire].filter(Boolean).join(" / ");
+      continue;
+    }
+    const reference = Math.max(0, ...signaux.map(s => s[1]), courant ? courant[0] : 0);
+    const o = {cle, carte, v, etat: e, niveau: d.etats.indexOf(e), langue, reverse, prix, stock, suivant, rang, sur, rangT, surT, signaux, courant, commentaire, defauts, verif, proche: null, chere: null,
       ecart: signaux.length ? reference - prix : 0, pct: signaux.length ? (reference - prix) / reference : 0, groupe: [chemin(carte.lien), langue, reverse].join("|")};
     m.offres.set(cle, o); m.par[v].push(o);
     m.groupes.has(o.groupe) ? m.groupes.get(o.groupe).push(o) : m.groupes.set(o.groupe, [o]);
@@ -795,21 +1000,58 @@ function colisAffaires(sauf) {
 /* Ce que coûte un exemplaire de plus chez ce vendeur, port en plus compris. */
 function coutAjoute(o, colis) {
   const k = colis.get(o.v) || {nb: 0, valeur: 0, port: 0}, e = envoiPour(marche.vendeurs[o.v], k.nb + 1, k.valeur + o.prix);
-  return e && {o, port: e.cout - k.port, cout: o.prix + e.cout - k.port, nouveau: !k.nb};
+  return e && {o, port: e.cout - k.port, portAvant: k.port, cout: o.prix + e.cout - k.port, nouveau: !k.nb};
 }
 /* Le moins cher chez un autre vendeur, dans le même état ou mieux : nouveau colis, ou colis déjà dans le panier.
    comparable : quelqu'un d'autre vend cet état. Sinon l'écart mesure surtout la différence d'état. */
 function ailleurs(o, colis) {
   let mieux = null, comparable = false;
   for (const p of marche.groupes.get(o.groupe)) {
-    if (p.v === o.v || p.niveau > o.niveau || marche.vendeurs[p.v].ecarte || (panierA.get(p.cle) || 0) >= p.stock) continue;
+    if (p.v === o.v || p.niveau > o.niveau || p.defauts.length || marche.vendeurs[p.v].ecarte || (panierA.get(p.cle) || 0) >= p.stock) continue;
     const c = coutAjoute(p, colis);
     if (c && p.niveau === o.niveau) comparable = true;
     if (c && (!mieux || c.cout < mieux.cout)) mieux = c;
   }
   return mieux && {...mieux, comparable: comparable || mieux.cout <= coutAjoute(o, colis).cout};
 }
-const estAffaire = o => o.signaux.length > 0;
+const estAffaire = o => o.signaux.length > 0 && !o.proche && !o.chere;
+/* Part de port d'une carte achetée chez ce vendeur, dans un colis de taille habituelle. */
+function partPort(p) {
+  const e = envoiPour(marche.vendeurs[p.v], 1, p.prix);
+  return e ? e.cout / Math.min(parColis, marche.par[p.v].length) : 0;
+}
+/* Le but est d'avoir la carte dans un état correct, pas de payer l'état : la moins chère tous états confondus sert de repère.
+   Renvoie {fois, p} : combien de fois ce repère coûte l'offre, port compris ; null s'il n'y a rien d'autre. port : part de port de l'offre. */
+function foisMoinsChere(o, port = partPort(o)) {
+  const normales = o.reverse && !/isReverseHolo=Y/i.test(o.carte.lien) ? marche.groupes.get([chemin(o.carte.lien), o.langue, false].join("|")) || [] : [];
+  let bas = null;
+  for (const p of [...marche.groupes.get(o.groupe), ...normales]) {
+    if (p === o || p.defauts.length || marche.vendeurs[p.v].ecarte) continue;
+    const cout = p.prix + (p.v === o.v ? port : partPort(p));
+    if (!bas || cout < bas.cout) bas = {cout, p};
+  }
+  return bas && {fois: (o.prix + port) / bas.cout, p: bas.p};
+}
+const tropChere = r => r && proximite.fois > 0 && r.fois > proximite.fois + 1e-9 ? r : null;
+const foisTexte = r => `${r.fois.toLocaleString("fr-FR", {maximumFractionDigits: 1})} × le coût d'une ${r.p.etat}${r.p.reverse ? " Reverse" : ""} à ${euros(r.p.prix)}, port compris`;
+/* La moins chère des offres en meilleur état vendues ailleurs à peine plus cher, sans défaut annoncé, ou null. */
+function meilleurEtatProche(o) {
+  let mieux = null;
+  for (const p of marche.groupes.get(o.groupe))
+    if (p.v !== o.v && p.niveau < o.niveau && !marche.vendeurs[p.v].ecarte && !p.defauts.length && p.prix <= o.prix + proximite.euros + 1e-9
+      && p.prix <= o.prix * (1 + proximite.pct / 100) + 1e-9 && (!mieux || p.prix < mieux.prix)) mieux = p;
+  return mieux;
+}
+/* Du premier choix aux plans B : sans défaut annoncé, puis le plus gros écart, puis le vendeur qui a le plus de tes cartes. */
+const premierChoix = (a, b) => (a.defauts.length > 0) - (b.defauts.length > 0) || b.ecart - a.ecart || marche.par[b.v].length - marche.par[a.v].length || a.prix - b.prix;
+const mot = o => o.commentaire || o.defauts.length ? h("div", {className: "petit"},
+  o.defauts.length ? [h("span", {className: "puce attention"}, `défaut signalé : ${o.defauts.join(", ")}`), " "] : "",
+  h("span", {className: "doux mot"}, `« ${o.commentaire} »`)) : "";
+/* Seule carte de tes listes chez ce vendeur : le port ne se partage pas. */
+function cellulePrix(o) {
+  const e = marche.par[o.v].length === 1 && !panierA.has(o.cle) ? envoiPour(marche.vendeurs[o.v], 1, o.prix) : null;
+  return h("td", {className: "n"}, euros(o.prix), e ? h("div", {className: "doux petit", title: `${e.nom} : ${euros(e.cout)}. C'est la seule carte de tes listes chez ce vendeur.`}, `${euros(o.prix + e.cout)} port compris`) : "");
+}
 const memeCarte = o => [...panierA.keys()].map(k => marche.offres.get(k)).find(p => p.cle !== o.cle && chemin(p.carte.lien) === chemin(o.carte.lien));
 
 function basculer(o, oui) {
@@ -819,12 +1061,12 @@ function basculer(o, oui) {
 const caseOffre = o => h("td", {style: "width:2rem"}, h("input", {type: "checkbox", checked: panierA.has(o.cle), "aria-label": `${o.carte.nom} chez ${marche.vendeurs[o.v].nom}`, onchange: e => basculer(o, e.target.checked)}));
 function celluleCarte(o) {
   const autre = memeCarte(o);
-  return h("td", {className: "nom"}, lien(o.carte.lien, o.carte.nom), " ", h("span", {className: "puce"}, o.etat + (o.reverse ? " · Reverse" : "")), h("br"),
+  return h("td", {className: "nom"}, lien(o.carte.lien, o.carte.nom), " ", h("span", {className: "puce"}, o.etat + (o.reverse ? " · Reverse" : "")), puceVerif(o.verif), h("br"),
     h("span", {className: "doux petit"}, `${nomsListes(o.carte.lien)} · ${o.langue} · prix du ${o.carte.releve.slice(0, 5)}${o.stock > 1 ? ` · ${o.stock} en stock` : ""}`),
-    autre ? h("div", {}, h("span", {className: "puce attention"}, `déjà au panier chez ${marche.vendeurs[autre.v].nom}`)) : "");
+    mot(o), h("div", {}, menuCorriger({vendeur: marche.vendeurs[o.v].nom, nom: o.carte.nom, lien: o.carte.lien, etat: o.etat, langue: o.langue, reverse: o.reverse, prix: o.prix, verif: o.verif})), autre ? h("div", {}, h("span", {className: "puce attention"}, `déjà au panier chez ${marche.vendeurs[autre.v].nom}`)) : "");
 }
 const RAISONS = {
-  decroche: (o, p) => `Décroche : le prix normal commence à ${p}`,
+  decroche: (o, p) => `Décroche : l'offre suivante qui compte est à ${p}`,
   inverse: (o, p, [[b1, e1], suite]) => `Moins chère que les ${e1} (dès ${euros(b1)})` + (suite ? `, et ${(o.prix / suite[0]).toLocaleString("fr-FR", {maximumFractionDigits: 1})} × le prix des ${suite[1]} (${euros(suite[0])})` : ""),
   reverse: (o, p, normale) => `Reverse au prix des normales (${o.etat} vers ${euros(normale)}), les Reverse valent ${p}`,
   rare: (o, p) => `Seule en ${o.etat}, vaut d'habitude vers ${p}`,
@@ -832,6 +1074,9 @@ const RAISONS = {
 /* Ce qui fait l'affaire ; sinon, l'écart avec la moins chère dans le même état. */
 function celluleEcart(o) {
   if (o.signaux.length) return h("td", {className: "raison"}, h("strong", {}, `${signe(-o.ecart)} (${Math.round(o.pct * 100)} %)`),
+    o.chere ? h("div", {className: "petit"}, h("span", {className: "puce attention"}, foisTexte(o.chere))) : "",
+    o.proche ? h("div", {className: "petit"}, h("span", {className: "puce attention"}, `${o.proche.etat} à ${euros(o.proche.prix)} chez ${marche.vendeurs[o.proche.v].nom}`)) : "",
+    o.courant && o.courant[1] ? h("div", {className: "petit"}, `Prix courant en ${o.etat} : ${euros(o.courant[0])}`, h("span", {className: "doux"}, `, ${pluriel(o.courant[1], "vendeur")}`)) : "",
     o.signaux.map(([s, p, n, detail]) => h("div", {className: "petit"}, RAISONS[s](o, euros(p), detail), h("span", {className: "doux"}, `, confirmé par ${pluriel(n, "vendeur")}`))));
   const d = o.suivant === null ? null : o.prix - o.suivant;
   return h("td", {className: "raison petit doux"}, d === null ? `Seule en ${o.etat}` : Math.abs(d) < 0.005 ? `Au prix de la ${o.etat} la moins chère ailleurs` : `${euros(Math.abs(d))} de ${d < 0 ? "moins" : "plus"} que la ${o.etat} la moins chère ailleurs`);
@@ -849,16 +1094,18 @@ function cellulePosition(o) {
     h("div", {className: "doux"}, `${rangTexte(o.rang)} sur ${o.sur} en ${o.etat}, ${rangTexte(o.rangT)} sur ${o.surT} tous états`));
 }
 const nomVendeur = v => [marche.vendeurs[v].nom, marche.vendeurs[v].nouveau ? h("span", {className: "puce attention", style: "margin-left:.4rem"}, "nouveau") : ""];
-const boutonVendeur = v => h("button", {onclick: () => { vendeurOuvert = marche.vendeurs[v].nom; dessinerAffaires(); $("#zone-affaires").scrollIntoView({block: "nearest"}); }}, `Ses ${pluriel(marche.par[v].length, "carte")}`);
+const boutonVendeur = v => h("button", {onclick: () => { carteOuverte = null; vendeurOuvert = marche.vendeurs[v].nom; dessinerAffaires(); $("#zone-affaires").scrollIntoView({block: "nearest"}); }}, `Ses ${pluriel(marche.par[v].length, "carte")}`);
 const entete = noms => h("thead", {}, h("tr", {}, noms.map(n => n.startsWith(">") ? h("th", {className: "n"}, n.slice(1)) : h("th", {}, n))));
 
 function dessinerAffaires() {
   if (!marche) return;
   const exclus = new Set(reglages.exclus.map(v => v.toLowerCase()));
   marche.vendeurs.forEach(v => v.ecarte = exclus.has(v.nom.toLowerCase()) || reglages.sans_nouveaux && v.nouveau);
+  for (const o of marche.offres.values()) if (o.signaux.length) { o.chere = tropChere(foisMoinsChere(o)); o.proche = meilleurEtatProche(o); }
   const v = vendeurOuvert === null ? -1 : marche.vendeurs.findIndex(x => x.nom === vendeurOuvert);
-  $("#filtres-affaires").hidden = v >= 0;
-  v >= 0 ? dessinerVendeurAffaires(v) : dessinerListeAffaires();
+  if (carteOuverte && !marche.groupes.has(carteOuverte)) carteOuverte = null;
+  $("#filtres-affaires").hidden = v >= 0 || !!carteOuverte;
+  carteOuverte ? dessinerComparaison() : v >= 0 ? dessinerVendeurAffaires(v) : dessinerListeAffaires();
   dessinerPanierAffaires();
 }
 function dessinerListeAffaires() {
@@ -870,11 +1117,25 @@ function dessinerListeAffaires() {
   $("#onglets-affaires").replaceChildren(...["cartes", "vendeurs"].map(k => h("button", {"aria-pressed": String(filtresA.vue === k), onclick: () => {
     filtresA.vue = k; combien = 50; garder("filtres-affaires", filtresA); dessinerAffaires(); }}, k === "cartes" ? "Par carte" : "Par vendeur")));
   const compte = h("p", {className: "doux petit"}, trouvees.length > 1 ? `${trouvees.length} bonnes affaires` : `${trouvees.length} bonne affaire`, trouvees.length < toutes.length ? ` sur ${toutes.length}, d'après tes filtres` : "");
+  const proches = [...marche.offres.values()].filter(o => o.proche && !marche.vendeurs[o.v].ecarte).length;
+  if (proches) compte.append(`. ${pluriel(proches, "offre")} écartée${proches > 1 ? "s" : ""} : un meilleur état coûte à peine plus`);
+  const cheres = [...marche.offres.values()].filter(o => o.chere && !o.proche && !marche.vendeurs[o.v].ecarte).length;
+  if (cheres) compte.append(`. ${pluriel(cheres, "offre")} écartée${cheres > 1 ? "s" : ""} : plus de ${proximite.fois.toLocaleString("fr-FR")} × la moins chère tous états`);
+  if (!marche.commentaires) compte.append(". Commentaires des vendeurs absents : ils viendront avec le prochain relevé");
   let lignes, table;
   if (filtresA.vue === "cartes") {
-    lignes = trouvees.sort({euros: (a, b) => b.ecart - a.ecart, pct: (a, b) => b.pct - a.pct, prix: (a, b) => a.prix - b.prix}[filtresA.tri]);
-    table = [entete(["", "Carte", "Vendeur", ">Prix", "Pourquoi", "Les autres prix (€)", ""]), h("tbody", {}, lignes.slice(0, combien).map(o => h("tr", {className: panierA.has(o.cle) ? "ajout" : ""},
-      caseOffre(o), celluleCarte(o), h("td", {}, nomVendeur(o.v)), h("td", {className: "n"}, euros(o.prix)), celluleEcart(o), cellulePosition(o), h("td", {className: "n"}, boutonVendeur(o.v)))))];
+    const tri = {euros: (a, b) => b.ecart - a.ecart, pct: (a, b) => b.pct - a.pct, prix: (a, b) => a.prix - b.prix}[filtresA.tri];
+    lignes = Object.values(Object.groupBy(trouvees, o => o.groupe)).map(g => g.sort(premierChoix)).sort((a, b) => tri(a[0], b[0]));
+    if (trouvees.length > lignes.length) compte.prepend(`${pluriel(lignes.length, "carte")}, `);
+    const ligne = (o, b, reste) => h("tr", {className: [b ? "planb" : "", panierA.has(o.cle) ? "ajout" : ""].join(" ").trim()},
+      caseOffre(o), celluleCarte(o), h("td", {}, nomVendeur(o.v), b ? h("div", {className: "doux petit"}, "plan B") : ""), cellulePrix(o), celluleEcart(o), cellulePosition(o),
+      h("td", {className: "n"}, marche.par[o.v].length > 1 && !panierA.has(o.cle) ? h("button", {className: "fort", title: "Met cette carte dans ton panier d'affaires, puis donne un avis sur les autres cartes de ce vendeur", onclick: () => {
+        vendeurOuvert = marche.vendeurs[o.v].nom; basculer(o, true); $("#zone-affaires").scrollIntoView({block: "nearest"}); }}, "Prendre et compléter") : "", " ", boutonVendeur(o.v),
+        b ? "" : h("div", {style: "margin-top:.3rem"}, h("button", {className: "lien petit", title: "Compare les colis complets : cette carte, le port, et les autres cartes intéressantes de chaque vendeur", onclick: () => { carteOuverte = o.groupe; dessinerAffaires(); $("#zone-affaires").scrollIntoView({block: "nearest"}); }}, "Comparer les vendeurs")), reste.length ? h("div", {style: "margin-top:.3rem"}, h("button", {className: "lien petit", "aria-expanded": String(deplies.has(o.groupe)), onclick: () => {
+        deplies.has(o.groupe) ? deplies.delete(o.groupe) : deplies.add(o.groupe); dessinerAffaires(); }},
+        deplies.has(o.groupe) ? "Masquer les plans B" : `${reste.length} plan${reste.length > 1 ? "s" : ""} B, dès ${euros(Math.min(...reste.map(p => p.prix)))}`)) : ""));
+    table = [entete(["", "Carte", "Vendeur", ">Prix", "Pourquoi", "Les autres prix (€)", ""]), h("tbody", {}, lignes.slice(0, combien).flatMap(([o, ...reste]) => [ligne(o, false, reste),
+      ...reste.filter(p => deplies.has(o.groupe) || panierA.has(p.cle)).map(p => ligne(p, true, []))]))];
   } else {
     const par = new Map();
     for (const o of trouvees) { const k = par.get(o.v) || {n: 0, ecart: 0, prix: 0}; k.n++; k.ecart += o.ecart; k.prix += o.prix; par.set(o.v, k); }
@@ -887,37 +1148,230 @@ function dessinerListeAffaires() {
     lignes.length > combien ? h("button", {onclick: () => { combien += 100; dessinerAffaires(); }}, `Voir plus (encore ${lignes.length - combien})`) : "");
 }
 
-/* Compare chaque carte du vendeur : la prendre ici, ou ailleurs avec un autre colis. */
-function comparer(o) {
-  const colis = colisAffaires(o.cle), ici = coutAjoute(o, colis), la = ailleurs(o, colis);
-  return {o, ici, la, gain: ici && la && la.comparable ? la.cout - ici.cout : null};
-}
-function cocherAvantageuses(v) {
-  const avant = new Map(panierA); let premiere = !colisAffaires().has(v), total = 0;
-  for (;;) {                                       // une par une : le port en plus dépend de ce qui est déjà pris
-    const c = marche.par[v].filter(o => !panierA.has(o.cle) && !memeCarte(o)).map(comparer).filter(c => c.gain !== null && (estAffaire(c.o) || c.o.suivant !== null && c.o.prix <= c.o.suivant + 0.005)).sort((a, b) => b.gain - a.gain)[0];
-    if (!c || c.gain <= 0.005 && !premiere) break;
-    panierA.set(c.o.cle, 1); total += c.gain; premiere = false;
+/* ---- avis d'achat chez un vendeur dont le colis est déjà ouvert */
+const AVIS = {4: ["À prendre", "oui"], 3: ["Plutôt oui", "plutot"], 2: ["À voir", "attention"], 1: ["À laisser", "non"]};
+
+/* Les colis du panier. Si ce vendeur n'y est pas, on suppose que tu lui prends sa meilleure affaire : c'est elle qui ouvre le colis. */
+function colisAvec(v, sauf) {
+  const colis = colisAffaires(sauf);
+  let ancre = null;
+  if (![...panierA.keys()].some(c => marche.offres.get(c).v === v)) {
+    ancre = marche.par[v].filter(estAffaire).sort(premierChoix)[0] || null;
+    const e = ancre && ancre.cle !== sauf && envoiPour(marche.vendeurs[v], 1, ancre.prix);
+    if (e) colis.set(v, {nb: 1, valeur: ancre.prix, port: e.cout, envoi: e.nom, lignes: [[ancre, 1]]});
   }
-  if (panierA.size === avant.size || total <= 0.005) { panierA = avant; dire("Port compris, aucune autre carte n'est plus avantageuse chez ce vendeur."); }
-  else dire(`${pluriel(panierA.size - avant.size, "carte")} ajoutée${panierA.size - avant.size > 1 ? "s" : ""} : ${euros(total)} de moins qu'en les commandant une par une ailleurs.`);
+  return {colis, ancre: ancre && ancre.cle !== sauf ? ancre : null};
+}
+/* Compare une carte du vendeur : la prendre ici, ou ailleurs. */
+function comparer(o) {
+  const {colis} = colisAvec(o.v, o.cle), ici = coutAjoute(o, colis), la = ailleurs(o, colis);
+  const c = {o, ici, la, gain: ici && la && la.comparable ? la.cout - ici.cout : null};
+  const avis = donnerAvis(c);
+  // seul le passage à un envoi plus gros la pénalise : elle redevient intéressante si plusieurs cartes le partagent
+  if (ici && ici.port > 0.005 && !ici.nouveau && avis.niveau < 3) {
+    const seule = donnerAvis({...c, ici: {...ici, port: 0, cout: o.prix}, gain: c.gain === null ? null : c.gain + ici.port}).niveau;
+    if (seule >= 3) { avis.niveau = 2; avis.partage = seule; avis.contre.push("à partager : intéressant si tu ajoutes plusieurs cartes"); }
+  }
+  return {...c, ...avis};
+}
+/*
+  Est-ce une bonne idée d'ajouter cette carte ? {niveau, pour, contre}. La question centrale : combien coûte-t-elle de
+  plus que la moins chère ailleurs (« surcoût », port ajouté ici compris), face au port que coûterait l'autre colis ?
+    surcoût nul                              : à prendre ;
+    surcoût sous la part de port d'une carte : plutôt oui (port de l'autre colis / cartes qu'on y prendrait) ;
+    surcoût sous le port entier              : à voir, rentable seulement si l'autre colis ne sert qu'à cette carte ;
+    au-delà                                  : à laisser.
+  L'état, les défauts annoncés, un meilleur état à peine plus cher ou une carte déjà choisie peuvent baisser l'avis.
+*/
+function donnerAvis({o, ici, la, gain}) {
+  const pour = [], contre = [], deja = memeCarte(o), nom = v => marche.vendeurs[v].nom;
+  const fin = niveau => ({niveau, pour, contre});
+  if (!ici) { contre.push("aucun envoi autorisé pour ce colis"); return fin(1); }
+  if (deja) { contre.push(`déjà au panier chez ${nom(deja.v)}, à ${euros(deja.prix)}`); return fin(1); }
+  // un meilleur état à peine plus cher, en comptant sa part de port chez l'autre vendeur
+  const proche = meilleurEtatProche(o), chezLui = proche && coutAjoute(proche, colisAvec(o.v, o.cle).colis);
+  if (chezLui) {
+    const enPlus = proche.prix + chezLui.port / Math.min(parColis, marche.par[proche.v].length) - ici.cout;
+    contre.push(`une ${proche.etat} est à ${euros(proche.prix)} chez ${nom(proche.v)}`);
+    if (enPlus <= proximite.euros + 1e-9 && enPlus <= ici.cout * proximite.pct / 100 + 1e-9) return fin(1);
+  }
+
+  const repere = foisMoinsChere(o, ici.nouveau ? partPort(o) : ici.port);
+  if (tropChere(repere)) { contre.push(foisTexte(repere)); return fin(1); }
+
+  let niveau;
+  const autres = marche.groupes.get(o.groupe).filter(p => p.v !== o.v && !marche.vendeurs[p.v].ecarte && !p.defauts.length);
+  const comparables = new Set(autres.filter(p => p.niveau <= o.niveau).map(p => p.v)).size;
+  const bas = n => Math.min(...autres.filter(p => p.niveau === n).map(p => p.prix));
+  const dessous = marche.etats.map((e, n) => [e, n, bas(n)]).filter(([, n, p]) => n > o.niveau && isFinite(p));
+  const sousTout = dessous.length > 0 && dessous.every(([, , p]) => o.prix <= p + 0.005);
+  const courant = o.courant && o.courant[1] ? o.courant[0] : null, sousCourant = courant ? 1 - o.prix / courant : 0;
+  if (estAffaire(o)) pour.push(`bonne affaire : ${euros(o.ecart)} sous sa valeur`);
+  else if (sousCourant >= 0.1) pour.push(`${Math.round(sousCourant * 100)} % sous le prix courant en ${o.etat} (${euros(courant)})`);
+
+  if (gain !== null) {
+    const surcout = ici.cout - la.o.prix, cartes = Math.min(parColis, marche.par[la.o.v].length), part = la.port / cartes;
+    const sansSaut = surcout - ici.port;
+    if (gain <= 0.005) {
+      niveau = 1; contre.push(`moins chère chez ${nom(la.o.v)} même avec son port : ${euros(la.cout)}`);
+    } else if (surcout <= 0.005) {
+      niveau = 4; pour.push(sansSaut < -0.005 ? `la moins chère en ${o.etat} ou mieux, face à ${pluriel(comparables, "vendeur")}` : `au prix de la moins chère ailleurs, sans payer d'autre port`);
+    } else if (estAffaire(o) && ici.nouveau) {     // c'est elle qui justifie le colis
+      niveau = 4; pour.push(`${euros(gain)} de moins qu'ailleurs, port compris des deux côtés`);
+    } else {
+      niveau = surcout <= part + 0.005 ? 3 : 2;
+      const phrase = `${euros(surcout)} de plus que chez ${nom(la.o.v)}, mais tu évites ${euros(la.port)} de port`;
+      niveau === 3 ? pour.push(phrase) : contre.push(`${phrase} : rentable seulement si tu ne lui prends que cette carte`);
+      if (niveau === 2 && surcout > la.port * 0.8) { niveau = 1; }
+      if (niveau < 3 && sousCourant >= 0.25) niveau = 3;
+    }
+    if (ici.nouveau) contre.push(`ouvre le colis : ${euros(ici.port)} de port`);
+    else if (ici.port > 0.005) contre.push(`fait passer le port du colis de ${euros(ici.portAvant)} à ${euros(ici.portAvant + ici.port)}`);
+  } else if (sousTout) {
+    niveau = 4; pour.push(`seule en ${o.etat}, et moins chère que les états inférieurs`);
+  } else {
+    niveau = estAffaire(o) ? 3 : 2;
+    const mieux = marche.etats.map((e, n) => [e, n, bas(n)]).filter(([, n, p]) => n < o.niveau && isFinite(p)).pop();
+    contre.push(`aucune autre ${o.etat} pour comparer` + (dessous.length || mieux ? ` (${[dessous[0], mieux].filter(Boolean).map(([e, , p]) => `${e} dès ${euros(p)}`).join(", ")})` : ""));
+  }
+  if (proche) niveau = Math.min(niveau, 2);
+  if (gain !== null && comparables < 2 && !estAffaire(o)) { contre.push("un seul autre vendeur pour comparer"); niveau = Math.min(niveau, 3); }
+  // une Reverse bien plus chère que la normale, alors que ta liste ne l'exige pas
+  if (o.reverse && !/isReverseHolo=Y/i.test(o.carte.lien)) {
+    const normales = (marche.groupes.get([chemin(o.carte.lien), o.langue, false].join("|")) || []).filter(p => !marche.vendeurs[p.v].ecarte && !p.defauts.length).sort((a, b) => a.prix - b.prix);
+    const pareille = normales.find(p => p.niveau <= o.niveau), n = pareille || normales[0];      // à défaut du même état, la moins chère
+    if (n && o.prix > n.prix * (pareille ? 1 : criteres.etat_max) * (1 + criteres.reverse_plus / 100) + 0.005) {
+      contre.push(`la version normale est à ${euros(n.prix)} (${n.etat}) : seulement si tu veux la Reverse`); niveau = Math.min(niveau, 2);
+    }
+  }
+  if (repere && repere.fois <= 1.1) pour.push("parmi les moins chères, tous états confondus");
+  else if (repere && repere.fois > 1.5) { contre.push(foisTexte(repere)); niveau = Math.min(niveau, 3); }
+  if (o.defauts.length) { contre.push(`défaut signalé : ${o.defauts.join(", ")}`); niveau = Math.min(niveau, 2); }
+  return fin(niveau);
+}
+/* Les cartes du vendeur avec leur avis ; d'une même carte en plusieurs exemplaires, seul le meilleur est conseillé. */
+function avisVendeur(v) {
+  const lignes = marche.par[v].map(comparer).sort((a, b) => b.niveau - a.niveau || (b.gain ?? -1e9) - (a.gain ?? -1e9) || a.o.prix - b.o.prix), vues = new Map();
+  for (const l of lignes) {
+    const c = chemin(l.o.carte.lien), premier = vues.get(c);
+    if (premier && !panierA.has(l.o.cle) && l.niveau > 1) { l.niveau = 1; l.contre.unshift(`son autre exemplaire est plus intéressant (${premier.o.etat} à ${euros(premier.o.prix)})`); }
+    else if (!premier) vues.set(c, l);
+  }
+  return lignes.sort((a, b) => b.niveau - a.niveau);
+}
+const celluleAvis = l => h("td", {className: "raison"}, h("span", {className: "puce avis " + AVIS[l.niveau][1]}, AVIS[l.niveau][0]),
+  l.gain !== null && Math.abs(l.gain) > 0.005 ? h("span", {className: "petit", style: "margin-left:.4rem", title: "Port compris, par rapport à la moins chère ailleurs"}, signe(-l.gain)) : "",
+  l.pour.map(t => h("div", {className: "petit"}, "+ " + t)), l.contre.map(t => h("div", {className: "petit doux"}, "− " + t)));
+/* Ajoute au panier les cartes d'au moins ce niveau, une par une : le port en plus dépend de ce qui est déjà pris. */
+function completer(v, niveau) {
+  const ajoute = o => panierA.set(o.cle, 1), libres = () => avisVendeur(v).filter(l => !panierA.has(l.o.cle));
+  for (let l; (l = libres().find(l => l.niveau >= niveau));) ajoute(l.o);
+  // un envoi plus gros peut valoir le coup s'il est partagé entre plusieurs cartes
+  const attente = libres().filter(l => l.partage >= niveau && l.gain !== null), k = colisAffaires().get(v);
+  if (attente.length > 1 && k) {
+    const e = envoiPour(marche.vendeurs[v], k.nb + attente.length, k.valeur + attente.reduce((s, l) => s + l.o.prix, 0));
+    const interet = attente.reduce((s, l) => s + l.la.o.prix + l.la.port / Math.min(parColis, marche.par[l.la.o.v].length) - l.o.prix, 0);
+    if (e && interet > e.cout - k.port + 0.005) attente.forEach(l => ajoute(l.o));
+  }
+}
+function cocherConseillees(v, niveau) {
+  const avant = panierA.size, {ancre} = colisAvec(v);
+  if (ancre) panierA.set(ancre.cle, 1);
+  completer(v, niveau);
+  const n = panierA.size - avant;
+  dire(n ? `${pluriel(n, "carte")} ajoutée${n > 1 ? "s" : ""} au panier d'affaires.` : "Rien de plus à conseiller chez ce vendeur.");
   garder("panier-affaires", [...panierA]); dessinerAffaires();
 }
+
+/* ---- chez qui prendre cette carte ? */
+/*
+  Le colis conseillé chez ce vendeur autour de cette carte : elle, plus les « À prendre » et « Plutôt oui ».
+  revient = prix de la carte + port de tout le colis − ce que les autres cartes font économiser par rapport à un achat
+  ailleurs (prix + part de port). L'économie est prudente : le prix ailleurs est plafonné à ce que tu accepterais de payer.
+*/
+const ECO_MIN = 0.1;                                           // une carte compte si elle économise au moins cette part de son prix
+function colisAutour(o) {
+  const garde = panierA;
+  panierA = new Map([...garde].filter(([c]) => chemin(marche.offres.get(c).carte.lien) !== chemin(o.carte.lien)));
+  try {
+    const avant = colisAffaires().get(o.v), port0 = avant ? avant.port : 0, deja = new Set(panierA.keys());
+    panierA.set(o.cle, 1);
+    completer(o.v, 3);
+    if (!colisAffaires().get(o.v)) return null;
+    const autres = [];
+    for (const [p] of colisAffaires().get(o.v).lignes) {
+      if (p === o || deja.has(p.cle)) continue;
+      const la = ailleurs(p, colisAffaires(p.cle)), bas = foisMoinsChere(p, 0);
+      let valeur = la && la.comparable ? la.o.prix + (la.nouveau ? partPort(la.o) : la.port) : p.prix;
+      if (bas && proximite.fois > 0) valeur = Math.min(valeur, proximite.fois * (p.prix / bas.fois));     // p.prix / fois : coût de la moins chère
+      // au prix du marché, une carte n'amortit rien : elle ne ferait que gonfler le colis
+      if (valeur - p.prix >= p.prix * ECO_MIN) autres.push({o: p, eco: valeur - p.prix});
+      else panierA.delete(p.cle);
+    }
+    const k = colisAffaires().get(o.v);
+    autres.sort((a, b) => b.eco - a.eco);
+    const eco = autres.reduce((s, x) => s + x.eco, 0), port = k.port - port0;
+    return {o, autres, eco, port, envoi: k.envoi, total: o.prix + autres.reduce((s, x) => s + x.o.prix, 0) + port, seule: o.prix + (envoiPour(marche.vendeurs[o.v], 1, o.prix) || {cout: 0}).cout, revient: o.prix + port - eco};
+  } finally { panierA = garde; }
+}
+/* Toutes les offres acceptables de la même carte : une par vendeur, la meilleure pour lui. */
+function comparerVendeurs(groupe) {
+  const vues = new Map();
+  for (const o of marche.groupes.get(groupe)) {
+    if (marche.vendeurs[o.v].ecarte || o.defauts.length || tropChere(foisMoinsChere(o))) continue;
+    const c = colisAutour(o), d = vues.get(o.v);
+    if (c && (!d || c.revient < d.revient)) vues.set(o.v, c);
+  }
+  return [...vues.values()].sort((a, b) => a.revient - b.revient || a.o.niveau - b.o.niveau);
+}
+function prendreColis(c) {
+  for (const cle of [...panierA.keys()]) if (chemin(marche.offres.get(cle).carte.lien) === chemin(c.o.carte.lien)) panierA.delete(cle);
+  [c.o, ...c.autres.map(x => x.o)].forEach(o => panierA.set(o.cle, 1));
+  garder("panier-affaires", [...panierA]); carteOuverte = null; vendeurOuvert = marche.vendeurs[c.o.v].nom; dessinerAffaires();
+}
+function dessinerComparaison() {
+  const tous = comparerVendeurs(carteOuverte), modele = marche.groupes.get(carteOuverte)[0];
+  $("#zone-affaires").replaceChildren(
+    h("div", {className: "rang"}, h("button", {onclick: () => { carteOuverte = null; dessinerAffaires(); }}, "← Toutes les affaires"),
+      h("h3", {}, "Chez qui prendre ", lien(modele.carte.lien, modele.carte.nom), modele.reverse ? " Reverse" : "", " ?")),
+    h("p", {className: "doux petit", style: "margin:.6rem 0"}, `Pour chaque vendeur : cette carte, plus celles de tes listes qui valent le coup dans le même colis (conseillées, et au moins 10 % moins chères qu'ailleurs, part de port comprise). « Revient à » = prix de la carte + port du colis − ce que les autres cartes te font économiser par rapport à un achat ailleurs. Ça ne vaut que si tu veux vraiment ces autres cartes. Les offres trop chères ou avec un défaut signalé sont écartées.`),
+    tous.length ? h("div", {className: "defile"}, h("table", {}, entete(["Vendeur", "Exemplaire", ">Seule, port compris", "Avec elle dans le colis", ">Total du colis", ">Revient à", ""]), h("tbody", {}, tous.slice(0, 15).map((c, i) => h("tr", {className: i ? "" : "ajout"},
+      h("td", {}, nomVendeur(c.o.v), h("div", {className: "doux petit"}, `${pluriel(marche.par[c.o.v].length, "carte")} de tes listes`)),
+      h("td", {}, h("span", {className: "puce"}, c.o.etat), " ", euros(c.o.prix), mot(c.o)), h("td", {className: "n"}, euros(c.seule)),
+      h("td", {className: "petit"}, c.autres.length ? [...c.autres.slice(0, 4).map(x => h("div", {}, `${x.o.carte.nom} ${x.o.etat}${x.o.reverse ? " Reverse" : ""} ${euros(x.o.prix)}`, h("span", {className: "doux"}, `, économie ${euros(x.eco)}`))),
+        c.autres.length > 4 ? h("div", {className: "doux"}, `et ${c.autres.length - 4} autre${c.autres.length > 5 ? "s" : ""}, économie ${euros(c.autres.slice(4).reduce((s, x) => s + x.eco, 0))}`) : ""] : h("span", {className: "doux"}, "rien à conseiller")),
+      h("td", {className: "n"}, euros(c.total), h("div", {className: "doux petit"}, `dont port ${euros(c.port)}`)), h("td", {className: "n"}, h("strong", {}, euros(c.revient))),
+      h("td", {className: "n"}, h("button", {className: i ? "" : "fort", onclick: () => prendreColis(c)}, c.autres.length ? "Prendre ce colis" : "Prendre")))))))
+      : h("p", {}, "Aucune offre acceptable avec tes critères."),
+    tous.length > 15 ? h("p", {className: "doux petit"}, `15 vendeurs affichés sur ${tous.length}.`) : "");
+}
 function dessinerVendeurAffaires(v) {
-  const vendeur = marche.vendeurs[v], k = colisAffaires().get(v);
-  const lignes = marche.par[v].map(comparer).sort((a, b) => (b.gain ?? -1e9) - (a.gain ?? -1e9) || a.o.prix - b.o.prix);
+  const vendeur = marche.vendeurs[v], k = colisAffaires().get(v), lignes = avisVendeur(v), {ancre} = colisAvec(v);
+  const compte = n => lignes.filter(l => l.niveau === n && !panierA.has(l.o.cle)).length;
+  const reglage = h("input", {type: "number", min: 1, max: 50, value: parColis, style: "width:4rem", onchange: e => { parColis = Math.max(1, parseInt(e.target.value) || 1); garder("cartes-par-colis", parColis); dessinerAffaires(); }});
   $("#zone-affaires").replaceChildren(
     h("div", {className: "rang"}, h("button", {onclick: () => { vendeurOuvert = null; dessinerAffaires(); }}, "← Toutes les affaires"),
       h("h3", {}, lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(vendeur.nom)}/Offers/Singles`, vendeur.nom)),
       h("span", {className: "puce" + (vendeur.nouveau ? " attention" : "")}, vendeur.ventes === "" ? "ventes inconnues" : pluriel(+vendeur.ventes, "vente")),
-      k ? h("span", {className: "puce"}, `${k.envoi} : ${euros(k.port)}`) : "",
-      h("button", {className: "pousse", title: "Pas plus chères que la suivante dans le même état, et moins chères ici qu'ailleurs port compris", onclick: () => cocherAvantageuses(v)}, "Cocher les cartes avantageuses")),
-    h("p", {className: "doux petit", style: "margin:.6rem 0"}, `${pluriel(lignes.length, "carte")} de tes listes chez ce vendeur, les plus avantageuses d'abord. « Ici » : prix plus port ajouté au colis. « Ailleurs » : le moins cher chez un autre vendeur, même état ou mieux, port compris. « Différence » : ce que tu gagnes (−) ou perds (+) à la prendre ici. Si seul un meilleur état existe ailleurs, à toi de juger.`),
-    h("div", {className: "defile"}, h("table", {}, entete(["", "Carte", ">Prix", "Affaire ?", "Les autres prix (€)", ">Ici", ">Ailleurs", ">Différence"]), h("tbody", {}, lignes.map(({o, ici, la, gain}) =>
-      h("tr", {className: panierA.has(o.cle) ? "ajout" : ""}, caseOffre(o), celluleCarte(o), h("td", {className: "n"}, euros(o.prix)), celluleEcart(o), cellulePosition(o),
+      k ? h("span", {className: "puce"}, `${k.envoi} : ${euros(k.port)}`) : ""),
+    h("p", {style: "margin:.6rem 0"}, k ? `${pluriel(k.nb, "carte")} de ce vendeur dans ton panier d'affaires. ` : ancre ? `Avis donnés en supposant que tu prends ${ancre.carte.nom} (${ancre.etat}, ${euros(ancre.prix)}) : elle ouvre le colis. ` : "Rien de ce vendeur dans ton panier : chaque avis compte le port d'un colis neuf. ",
+      [4, 3, 2, 1].filter(compte).map(n => `${compte(n)} ${AVIS[n][0].toLowerCase()}`).join(", "), "."),
+    h("div", {className: "rang"}, h("button", {className: "fort", disabled: !compte(4), onclick: () => cocherConseillees(v, 4)}, "Cocher les « À prendre »"),
+      h("button", {disabled: !compte(4) && !compte(3), onclick: () => cocherConseillees(v, 3)}, "Avec les « Plutôt oui »"),
+      h("label", {title: "Sert à répartir le port d'un colis commandé ailleurs : plus tu en prends, moins le port pèse sur chaque carte"}, "Je prends d'habitude ", reglage, " cartes par vendeur")),
+    h("details", {className: "petit", style: "margin:.6rem 0"}, h("summary", {}, "Comment l'avis est donné"),
+      h("p", {}, "Surcoût = prix ici, plus le port que la carte ajoute au colis, moins le prix de la moins chère ailleurs (même état ou mieux)."),
+      h("ul", {}, ["À prendre : aucun surcoût. Elle ne coûte pas plus ici que n'importe où ailleurs, même sans compter l'autre port.",
+        "Plutôt oui : le surcoût est inférieur à la part de port que tu paierais ailleurs (port de l'autre colis ÷ cartes prises d'habitude), ou elle est au moins 25 % sous le prix courant.",
+        "À voir : rentable seulement si tu ne commandes rien d'autre à l'autre vendeur, impossible à comparer, défaut signalé, meilleur état ailleurs pour un peu plus, ou Reverse bien plus chère que la normale.",
+        "À laisser : moins chère ailleurs même avec le port, ou presque ; meilleur état à peine plus cher ; carte déjà choisie.",
+        `À laisser aussi : plus de ${proximite.fois.toLocaleString("fr-FR")} fois la moins chère tous états confondus, port compris. C'est « Je paie au plus », dans les critères.`,
+        "Avec un seul autre vendeur pour comparer, l'avis ne dépasse pas « Plutôt oui ».",
+        "Au-delà de 1,5 fois la moins chère tous états, l'avis ne dépasse pas « Plutôt oui »."].map(t => h("li", {}, t)))),
+    h("div", {className: "defile"}, h("table", {}, entete(["", "Carte", ">Prix", "Avis", "Les autres prix (€)", ">Ici", ">Ailleurs"]), h("tbody", {}, lignes.map(l => { const {o, ici, la} = l; return (
+      h("tr", {className: panierA.has(o.cle) ? "ajout" : ""}, caseOffre(o), celluleCarte(o), h("td", {className: "n"}, euros(o.prix)), celluleAvis(l), cellulePosition(o),
         h("td", {className: "n"}, ici ? [euros(ici.cout), h("br"), h("span", {className: "doux petit"}, ici.port > 0.005 ? `dont port ${euros(ici.port)}` : "port inchangé")] : "–"),
-        h("td", {className: "n"}, la ? [euros(la.cout), h("br"), h("span", {className: "doux petit"}, `${marche.vendeurs[la.o.v].nom}, ${la.o.etat}`), h("br"), h("span", {className: "doux petit"}, la.nouveau ? "nouveau colis" : "colis déjà au panier")] : h("span", {className: "doux petit"}, "pas d'autre offre")),
-        h("td", {className: "n"}, gain === null ? h("span", {className: "doux petit"}, la ? "meilleur état" : "–") : Math.abs(gain) < 0.005 ? "pareil" : h("span", {className: "puce" + (gain > 0 ? "" : " attention")}, signe(-gain)))))))));
+        h("td", {className: "n"}, la ? [euros(la.cout), h("br"), h("span", {className: "doux petit"}, `${marche.vendeurs[la.o.v].nom}, ${la.o.etat} à ${euros(la.o.prix)}`), h("br"), h("span", {className: "doux petit"}, la.nouveau ? "nouveau colis" : "colis déjà au panier")] : h("span", {className: "doux petit"}, "pas d'autre offre")))); })))));
 }
 function dessinerPanierAffaires() {
   const colis = [...colisAffaires()], zone = $("#panier-affaires");
@@ -930,7 +1384,7 @@ function dessinerPanierAffaires() {
     boutonRemplir(colis.flatMap(([v, k]) => k.lignes.map(([o, q]) => ({cle: cleAchat(marche.vendeurs[v], {lien: o.carte.lien, prix: o.prix}), nom: o.carte.nom,
       lien: o.carte.lien, vendeur: marche.vendeurs[v].nom, etat: o.etat, langue: o.langue, reverse: o.reverse, prix: o.prix, quantite: q})))),
     ...colis.map(([v, k]) => h("div", {className: "colis"},
-      h("div", {className: "rang"}, h("button", {className: "lien", title: "Voir toutes ses cartes", onclick: () => { vendeurOuvert = marche.vendeurs[v].nom; dessinerAffaires(); }}, marche.vendeurs[v].nom), h("strong", {className: "pousse n"}, euros(k.valeur + k.port))),
+      h("div", {className: "rang"}, h("button", {className: "lien", title: "Voir toutes ses cartes", onclick: () => { carteOuverte = null; vendeurOuvert = marche.vendeurs[v].nom; dessinerAffaires(); }}, marche.vendeurs[v].nom), h("strong", {className: "pousse n"}, euros(k.valeur + k.port))),
       h("div", {className: "doux petit"}, `${k.envoi} : ${euros(k.port)}`),
       h("ul", {}, k.lignes.map(([o, q]) => {
         const cle = cleAchat(marche.vendeurs[v], {lien: o.carte.lien, prix: o.prix}), li = h("li", {className: achetees.has(cle) ? "fait" : ""});

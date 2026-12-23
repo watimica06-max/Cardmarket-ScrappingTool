@@ -22,7 +22,9 @@ Installation : python -m pip install numpy scipy pandas
 """
 import argparse
 import json
+import re
 import sys
+import unicodedata
 import webbrowser
 from collections import defaultdict
 from dataclasses import dataclass, replace
@@ -41,6 +43,7 @@ LISTINGS = DOSSIER / "listings.csv"
 FRAIS_CSV = DOSSIER / "frais_port.csv"
 VENDEURS_CSV = DOSSIER / "vendeurs.csv"
 LISTES = DOSSIER / "listes.json"        # écrit par le script 1
+CORRECTIONS = DOSSIER / "corrections.json"      # offres écartées ou dont l'état est corrigé depuis le cockpit
 SORTIE = DOSSIER / "panier_a_acheter.html"
 
 BASE = "https://www.cardmarket.com"
@@ -126,6 +129,89 @@ class Offre:
     prix: float
     stock: int
     releve: str = ""
+    commentaire: str = ""
+    verif: str = ""             # "ok" : état vérifié à la main ; un état : celui de l'annonce, corrigé depuis
+
+
+# Ce qu'un vendeur écrit quand la carte est abîmée au-delà de son état, sans accents. « pas de pli » ne compte pas.
+DEFAUTS = re.compile(r"""\b(destroy\w*|detruit\w*|damage\w*|abime\w*|dechir\w*|torn|tears?|ripped|plis?|pliee?s?|pliures?|creas\w*|bend\w*|bent
+    |fold\w*|cornee?s?|ecornee?s?|trouee?s?|trous?|scotch\w*|taches?|tachee?s?|stain\w*|ecrit|ecriture|written|writing|stylo|feutre
+    |water\s*damage\w*|degats?|humidite|gondole\w*|warped|decollee?s?|delamin\w*|peel\w*|brulee?s?|burn\w*|ray(?:ee?s?|ures?)|scratch\w*
+    |arrachee?s?|manque\s+un)\b""", re.X)
+NEGATION = re.compile(r"\b(pas|aucune?|sans|no|not|ni|jamais|without|sous)\b(\W+\w+){0,2}\W*$")      # « sous pli » : l'enveloppe
+
+
+def defauts(commentaire):
+    """Mots du commentaire qui annoncent une carte abîmée, tels que le vendeur les a écrits."""
+    simple = "".join(unicodedata.normalize("NFD", c)[0] for c in commentaire).lower()
+    if len(simple) != len(commentaire):        # caractère qui change de longueur en minuscule : très rare
+        commentaire = simple
+    trouves = []
+    for m in DEFAUTS.finditer(simple):
+        avant = re.split(r"[,;.!()\[\]/+]|\b(?:mais|but)\b", simple[:m.start()])[-1]
+        if not NEGATION.search(avant):
+            trouves.append(commentaire[m.start():m.end()].lower())
+    return list(dict.fromkeys(trouves))
+
+
+# ---------------------------------------------------------------- corrections faites à la main
+
+"""
+Ce que l'utilisateur sait d'une offre après une photo ou un message du vendeur. Une correction suit l'offre
+(vendeur, carte, état annoncé, langue, reverse), même si le vendeur change son prix ; s'il vend plusieurs
+exemplaires semblables, le prix dit lequel. avis : « ecarter », « ok » (état vérifié), ou le véritable état.
+"""
+
+
+def lire_corrections():
+    if not CORRECTIONS.exists():
+        return []
+    try:
+        return json.loads(CORRECTIONS.read_text(encoding="utf-8"))
+    except ValueError:
+        sys.exit(f"{CORRECTIONS.name} est illisible : répare-le ou renomme-le.")
+
+
+def _offre_cle(vendeur, lien, etat, langue, reverse):
+    return vendeur.lower(), lien.split("?")[0], etat, langue, bool(reverse)
+
+
+def trouver_correction(corrections, vendeur, lien, etat, langue, reverse, prix, seule=True):
+    """La correction de cette offre, dont l'état est celui de l'annonce, ou None. seule : aucun autre exemplaire semblable."""
+    cle = _offre_cle(vendeur, lien, etat, langue, reverse)
+    memes = [c for c in corrections if _offre_cle(c["vendeur"], c["lien"], c["etat"], c["langue"], c["reverse"]) == cle]
+    exacte = next((c for c in memes if abs(c["prix"] - prix) < 0.005), None)
+    return exacte or (memes[-1] if memes and seule else None)
+
+
+def etat_annonce(corrections, vendeur, lien, etat, langue, reverse, prix):
+    """État affiché sur Cardmarket pour une offre dont l'état a peut-être été corrigé ici."""
+    memes = [c for c in corrections if c["avis"] == etat
+             and _offre_cle(c["vendeur"], c["lien"], etat, c["langue"], c["reverse"]) == _offre_cle(vendeur, lien, etat, langue, reverse)]
+    c = next((c for c in memes if abs(c["prix"] - prix) < 0.005), memes[-1] if memes else None)
+    return c["etat"] if c else etat
+
+
+def corriger(vendeur, nom, lien, etat, langue, reverse, prix, avis):
+    """Enregistre une correction ; avis vide pour l'annuler. etat : celui affiché dans le cockpit."""
+    corrections = lire_corrections()
+    etat = etat_annonce(corrections, vendeur, lien, etat, langue, reverse, prix)
+    ancienne = trouver_correction(corrections, vendeur, lien, etat, langue, reverse, prix)
+    if ancienne and (not avis or abs(ancienne["prix"] - prix) < 0.005):
+        corrections.remove(ancienne)
+    if avis and avis != etat:
+        corrections.append({"vendeur": vendeur, "nom": nom, "lien": lien.split("?")[0], "etat": etat, "langue": langue,
+                            "reverse": bool(reverse), "prix": prix, "avis": avis, "date": datetime.now().strftime("%d/%m/%Y")})
+    provisoire = CORRECTIONS.with_suffix(".tmp")
+    provisoire.write_text(json.dumps(corrections, ensure_ascii=False, indent=1), encoding="utf-8")
+    provisoire.replace(CORRECTIONS)
+    return corrections
+
+
+def accepte(lien, etat):
+    """La carte cherchée accepte-t-elle cet état ? (minCondition dans son adresse)"""
+    m = re.search(r"[?&]minCondition=(\d)", lien)
+    return not m or etat in ETATS and ETATS.index(etat) < int(m.group(1))
 
 
 def lire_listings():
@@ -142,7 +228,8 @@ def lire_listings():
                  "Conforme", "Relevé le", "Lien"}
     if attendues - set(df.columns):
         sys.exit(f"Colonnes manquantes dans {LISTINGS.name} : {', '.join(sorted(attendues - set(df.columns)))}")
-    cartes, offres, alertes = [], [], []
+    cartes, offres, alertes, corrections = [], [], [], lire_corrections()
+    corriges = {c["vendeur"].lower() for c in corrections}
     if "Suivi seul" in df.columns:
         VENDEURS_SUIVI.update(df.loc[df["Suivi seul"].str.strip().str.lower() == "oui", "Vendeur"].str.lower())
         VENTES.update(zip(df["Vendeur"].str.lower(), df["Ventes"] if "Ventes" in df.columns else ""))
@@ -163,8 +250,16 @@ def lire_listings():
         if not bonnes:
             alertes.append(f"{premiere['Carte']} : aucune offre conforme")
         for o in bonnes:
-            offres.append(Offre(i, o["Vendeur"], o["Etat"], o["Langue"], o["Reverse"] == "oui",
-                                float(o["Prix"].replace(",", ".")), int(o["Stock"] or 1), o["Relevé le"]))
+            etat, verif, prix = o["Etat"], "", float(o["Prix"].replace(",", "."))
+            if o["Vendeur"].lower() in corriges:
+                memes = {p["Prix"] for p in bonnes if all(p[k] == o[k] for k in ("Vendeur", "Etat", "Langue", "Reverse"))}
+                c = trouver_correction(corrections, o["Vendeur"], lien, etat, o["Langue"], o["Reverse"] == "oui", prix, len(memes) == 1)
+                if c and (c["avis"] == "ecarter" or c["avis"] != "ok" and not accepte(lien, c["avis"])):
+                    continue
+                if c:
+                    etat, verif = (etat, "ok") if c["avis"] == "ok" else (c["avis"], etat)
+            offres.append(Offre(i, o["Vendeur"], etat, o["Langue"], o["Reverse"] == "oui", prix, int(o["Stock"] or 1), o["Relevé le"],
+                                o.get("Commentaire", ""), verif))
     return cartes, offres, alertes
 
 
@@ -508,6 +603,19 @@ def prime_reverse(groupes):
     return max(1.0, float(np.percentile(mesures, 25))) if len(mesures) >= CARTES_RAPPORT else 1.0
 
 
+def prix_courant(prix):
+    """
+    (prix, vendeurs) à partir duquel la moitié des vendeurs, et au moins trois, se regroupent (jusqu'à 50 % au-dessus),
+    pour des prix triés. Ni les offres bradées ni les prix fous ne le déplacent. None si les prix sont trop
+    peu nombreux ou trop dispersés.
+    """
+    for a in prix if len(prix) >= 4 else ():
+        n = sum(a - 1e-9 <= p <= a * PROCHE + 1e-9 for p in prix)
+        if n >= 3 and 2 * n >= len(prix):
+            return a, n
+    return None
+
+
 def plancher(prix):
     """
     Bas du marché, pour des prix triés : le premier qu'un autre vendeur confirme (jusqu'à 50 % au-dessus).
@@ -626,17 +734,235 @@ def affaires(config, criteres):
         normales = groupes.get((chemin, langue, False), []) if reverse else ()
         for o in groupe:
             memes = [p for p in groupe if p.etat == o.etat]
+            autres = moins_chers(p for p in memes if p.vendeur != o.vendeur)
+            raisons, courant = signaux(o, groupe, rapports, criteres, normales, prime), prix_courant(autres)
+            if courant:                        # un meilleur état vendu ailleurs plafonne la valeur
+                plafond = min((p.prix for p in groupe if p.vendeur != o.vendeur and ETATS.index(p.etat) < ETATS.index(o.etat)),
+                              default=float("inf"))
+                if courant[0] > plafond:
+                    courant = plafond, 0       # 0 : ce n'est pas le prix de cet état
             suivant = min((p.prix for p in memes if p.vendeur != o.vendeur), default=None)
             lignes.append([o.carte, vendeurs.setdefault(o.vendeur, len(vendeurs)), o.etat, o.langue, o.reverse,
                            o.prix, o.stock, suivant, 1 + sum(p.prix < o.prix for p in memes), len(memes),
                            1 + sum(p.prix < o.prix for p in groupe), len(groupe),
-                           signaux(o, groupe, rapports, criteres, normales, prime)])
+                           raisons, courant, o.commentaire, [] if o.verif else defauts(o.commentaire), o.verif])
     return {
+        "commentaires": any(o.commentaire for o in offres),
         "cartes": [{"lien": c.lien, "nom": c.nom, "releve": dates.get(i, "")} for i, c in enumerate(cartes)],
         "vendeurs": [{"nom": v, "ventes": VENTES.get(v.lower(), ""), "nouveau": v.lower() in NOUVEAUX_VENDEURS,
                       "seuil": seuil_suivi(v)} for v in vendeurs],
         "frais": [[n, suivi, cout, envoi] for envoi, n, suivi, cout in lire_frais()], "etats": ETATS,
         "offres": lignes}
+
+
+# ---------------------------------------------------------------- colis à prendre
+
+@dataclass
+class ReglagesColis:
+    """Ce qui fait un bon colis. bonus : ce qu'on accepte de payer pour un état quand une PO vaut 1."""
+    bonus: tuple = (("MT", 2.0), ("NM", 1.85), ("EX", 1.7), ("GD", 1.5), ("LP", 1.3), ("PL", 1.15), ("PO", 1.0))
+    affaire: float = 30.0       # une vraie affaire est au moins ce % sous sa valeur...
+    ecart: float = 1.0          # ... et d'au moins ce montant
+    complement: float = 15.0    # une carte qui complète le colis économise au moins ce % de son prix
+    fois: float = 2.0           # au plus ce nombre de fois la moins chère tous états ; 0 = pas de limite
+    gain: float = 2.0           # gain minimum d'un colis, port payé
+    cartes_min: int = 1         # cartes par colis, au moins
+    par_colis: int = 3          # cartes prises d'habitude chez un vendeur : répartit le port des achats ailleurs
+    budget: float = 0.0         # 0 = pas de limite, port compris
+    prix_max: float = 0.0       # par carte ; 0 = pas de limite
+    prix_min: float = 0.0       # par carte
+    etats: tuple = ()           # états achetés ; vide = tous
+    reverses: str = ""          # "sans", "seules", ou "" pour les deux
+    colis_max: int = 0          # 0 = pas de limite
+    gardes: tuple = ()          # colis figés : ({"vendeur", "lignes": [{lien, etat, langue, reverse, prix, quantite}]}, ...)
+
+
+def colis(config, reglages, limite_s=30):
+    """
+    Les colis qui valent le coup aujourd'hui, et les cartes à attendre avec leur prix cible.
+
+    Valeur d'une carte : ce qu'elle coûte sans chance particulière, soit le troisième vendeur le moins cher à état
+    égal (prix ramené à une PO par le bonus d'état), part de port comprise, puis multiplié par le bonus de l'état. Les
+    Reverse n'augmentent pas la valeur d'une carte dont au moins deux normales sont en vente.
+    Gain d'un colis : valeur de ses cartes - prix - port. Un seul calcul choisit tous les colis à la fois, de façon
+    à gagner le plus possible : aucune carte n'est obligatoire, une carte n'est prise que dans la quantité voulue, et
+    chaque colis contient au moins une vraie affaire. Les filtres (prix, états, Reverse) limitent ce qu'on achète, pas
+    les prix qui servent de référence. Un colis gardé reste tel quel : le calcul s'adapte autour, budget compris.
+    """
+    cartes, offres, _, _ = preparer(config)
+    voulus, exclus = config.cartes and set(config.cartes), {v.lower() for v in config.exclus}
+    bonus, frais = dict(reglages.bonus), lire_frais()
+    part = round(min(c for _, _, _, c in frais) / max(1, reglages.par_colis), 2)
+    groupes, vues, noms, quantites = defaultdict(list), set(), {}, {}     # noms : cartes cherchées ici
+    for o in offres:
+        carte = cartes[o.carte]
+        # la même carte suivie dans deux listes ne compte qu'une fois, sauf si l'une exige la Reverse
+        cle = carte.lien.split("?")[0], bool(re.search(r"isReverseHolo=Y", carte.lien, re.I))
+        if voulus is None or carte.lien in voulus:
+            noms.setdefault(cle, carte)
+        quantites[cle] = max(carte.quantite, quantites.get(cle, 0))
+        signature = (*cle, o.vendeur, o.etat, o.langue, o.reverse, o.prix)
+        if (o.etat in bonus and o.prix < PRIX_FACTICE and signature not in vues and o.vendeur.lower() not in exclus
+                and (o.verif or not defauts(o.commentaire))):
+            vues.add(signature)
+            groupes[cle].append(o)
+
+    references, utiles = {}, []                # utiles : (offre, clé, valeur, vraie affaire ?)
+    for cle, groupe in groupes.items():
+        groupe.sort(key=lambda o: o.prix)
+        tous, normales = {}, {}
+        for o in groupe:
+            c = (o.prix + part) / bonus[o.etat]
+            for couts in (tous,) if o.reverse else (tous, normales):
+                couts[o.vendeur] = min(c, couts.get(o.vendeur, c))
+        tous, normales = sorted(tous.values()), sorted(normales.values())
+        references[cle] = tous[2] if len(tous) > 2 else None
+        if references[cle] and not cle[1] and len(normales) > 1:      # des Reverse chères ne donnent pas de valeur à une normale
+            references[cle] = min(references[cle], normales[2] if len(normales) > 2 else normales[1])
+    gardes, restantes = _colis_gardes(reglages.gardes, cartes, offres, references, bonus, frais, quantites)
+    figes = {c["nom"] for c in gardes}
+    for cle, groupe in groupes.items():
+        if references[cle] is None or cle not in noms or restantes[cle] < 1:
+            continue
+        for o in groupe:
+            valeur = references[cle] * bonus[o.etat]
+            ailleurs = min((p.prix for p in groupe if p.vendeur != o.vendeur), default=None)
+            if (o.vendeur in figes or reglages.etats and o.etat not in reglages.etats or o.prix < reglages.prix_min
+                    or reglages.reverses and o.reverse != (reglages.reverses == "seules")
+                    or valeur - o.prix < max(0.01, o.prix * reglages.complement / 100) or reglages.prix_max and o.prix > reglages.prix_max
+                    or config.sans_nouveaux and o.vendeur.lower() in NOUVEAUX_VENDEURS
+                    or reglages.fois and ailleurs is not None and o.prix + part > reglages.fois * (ailleurs + part) + 1e-9):
+                continue
+            utiles.append((o, cle, valeur, valeur - o.prix >= max(reglages.ecart, valeur * reglages.affaire / 100) - 1e-9))
+
+    depense = sum(c["prix"] + c["port"] for c in gardes)
+    reste = replace(reglages, budget=reglages.budget and max(0.01, reglages.budget - depense),
+                    colis_max=reglages.colis_max and max(-1, reglages.colis_max - len(gardes)) or (-1 if reglages.colis_max else 0))
+    choisis, envois, optimal = _choisir_colis(utiles, restantes, frais, reste, limite_s)
+    resultat = []
+    for vendeur, lignes in choisis.items():
+        envoi, port = envois[vendeur]
+        prix, valeur = (sum(x * q for x, q in zip(xs, (q for *_, q in lignes)))
+                        for xs in ([o.prix for o, *_ in lignes], [v for _, _, v, _, _ in lignes]))
+        resultat.append({
+            "nom": vendeur, "ventes": VENTES.get(vendeur.lower(), ""), "nouveau": vendeur.lower() in NOUVEAUX_VENDEURS,
+            "envoi": envoi, "port": port, "prix": round(prix, 2), "valeur": round(valeur, 2), "gain": round(valeur - prix - port, 2),
+            "lignes": [_ligne_colis(cartes, o, cle, v, vraie, q) for o, cle, v, vraie, q in sorted(lignes, key=lambda x: x[0].prix - x[2])]})
+    for c in gardes + resultat:
+        for x in c["lignes"]:
+            x["ailleurs"] = [[p.prix, p.etat, p.reverse] for p in groupes[x["cle"]] if p.vendeur != c["nom"]][:4]
+            del x["cle"]
+    prises = {cle for lignes in choisis.values() for _, cle, *_ in lignes}
+    bonnes = {cle for _, cle, _, vraie in utiles if vraie}
+    attente = []
+    for cle, carte in noms.items():
+        if cle in prises or restantes[cle] < quantites[cle]:
+            continue
+        r, groupe = references.get(cle), groupes[cle]
+        cibles = {e: round(max(0.0, r * b - max(reglages.ecart, r * b * reglages.affaire / 100)), 2) for e, b in bonus.items()} if r else {}
+        # l'offre la plus proche de sa cible
+        proche = min((o for o in groupe if cibles.get(o.etat)), key=lambda o: o.prix / cibles[o.etat], default=groupe[0] if groupe else None)
+        attente.append({
+            "carte": carte.nom, "lien": carte.lien, "cibles": cibles, "vendeurs": len({o.vendeur for o in groupe}),
+            "proche": proche and [proche.prix, proche.etat, proche.vendeur, proche.reverse],
+            "rapport": round(proche.prix / cibles[proche.etat], 3) if proche and cibles.get(proche.etat) else None,
+            "raison": "sans repère" if not r else "port" if cle in bonnes else "prix"})
+    attente.sort(key=lambda a: (a["rapport"] is None, a["rapport"] or 0))
+    return {"gardes": gardes, "depasse": bool(reglages.budget and depense > reglages.budget + 0.005),
+            "colis": sorted(resultat, key=lambda c: -c["gain"]), "attente": attente, "optimal": optimal, "part": part,
+            "commentaires": any(o.commentaire for o in offres)}
+
+
+def _ligne_colis(cartes, o, cle, valeur, vraie, quantite):
+    return {"cle": cle, "carte": cartes[o.carte].nom, "lien": cartes[o.carte].lien, "etat": o.etat, "langue": o.langue,
+            "reverse": o.reverse, "prix": o.prix, "quantite": quantite, "valeur": round(valeur, 2), "affaire": vraie,
+            "commentaire": o.commentaire, "verif": o.verif, "releve": o.releve}
+
+
+def _colis_gardes(gardes, cartes, offres, references, bonus, frais, quantites):
+    """
+    Colis figés par l'utilisateur, remis au prix du dernier relevé : ([colis], {carte: quantité encore à trouver}).
+    Une offre disparue ou écartée quitte le colis, et sa carte peut être reprise ailleurs.
+    """
+    resultat, restantes = [], dict(quantites)
+    for g in gardes:
+        lignes, disparues, changees = [], [], []
+        for x in g["lignes"]:
+            cle = x["lien"].split("?")[0], bool(re.search(r"isReverseHolo=Y", x["lien"], re.I))
+            memes = [o for o in offres if o.vendeur == g["vendeur"] and x["etat"] in (o.etat, o.verif) and o.langue == x["langue"]
+                     and o.reverse == x["reverse"] and cartes[o.carte].lien.split("?")[0] == cle[0]]
+            o = min(memes, key=lambda o: abs(o.prix - x["prix"]), default=None)
+            q = o and min(x["quantite"], o.stock, restantes.get(cle, 0))
+            if not q:
+                disparues.append(x["carte"])
+                continue
+            if abs(o.prix - x["prix"]) > 0.005:
+                changees.append(f"{x['carte']} : {euros(x['prix'])} → {euros(o.prix)}")
+            restantes[cle] -= q
+            r = references.get(cle)
+            lignes.append(_ligne_colis(cartes, o, cle, r * bonus[o.etat] if r and o.etat in bonus else o.prix, True, q))
+        nb, prix = sum(x["quantite"] for x in lignes), sum(x["quantite"] * x["prix"] for x in lignes)
+        port, envoi = nb and frais_colis(frais, g["vendeur"], nb, prix) or (0.0, "aucun envoi")
+        valeur = sum(x["quantite"] * x["valeur"] for x in lignes)
+        v = g["vendeur"].lower()
+        resultat.append({"nom": g["vendeur"], "ventes": VENTES.get(v, ""), "nouveau": v in NOUVEAUX_VENDEURS, "envoi": envoi, "port": port,
+                         "prix": round(prix, 2), "valeur": round(valeur, 2), "gain": round(valeur - prix - port, 2), "lignes": lignes,
+                         "disparues": disparues, "changees": changees})
+    return resultat, restantes
+
+
+def _choisir_colis(utiles, quantites, frais, reglages, limite_s):
+    """Programme linéaire en nombres entiers : ({vendeur: [(offre, clé, valeur, vraie, quantité)]}, {vendeur: (envoi, port)}, optimal ?)."""
+    par_vendeur, par_cle = defaultdict(list), defaultdict(list)
+    for j, (o, cle, *_) in enumerate(utiles):
+        par_vendeur[o.vendeur].append(j)
+        par_cle[cle].append(j)
+    for v in [v for v, l in par_vendeur.items() if not any(utiles[j][3] for j in l)]:
+        del par_vendeur[v]                     # aucune vraie affaire : jamais de colis
+    envois = [(v, t) for v in par_vendeur for t in tranches(frais, v)]
+    if not envois or reglages.colis_max < 0:
+        return {}, {}, True
+    nx, n = len(utiles), len(utiles) + len(envois)
+    maxi = [min(o.stock, quantites[cle]) if o.vendeur in par_vendeur else 0 for o, cle, *_ in utiles]
+    lignes, colonnes, valeurs, bornes = [], [], [], []
+
+    def contrainte(termes, borne):
+        for j, v in termes:
+            lignes.append(len(bornes))
+            colonnes.append(j)
+            valeurs.append(v)
+        bornes.append(borne)
+
+    for cle, l in par_cle.items():
+        contrainte([(j, 1) for j in l], quantites[cle])
+    par_envoi = defaultdict(list)
+    for k, (v, _) in enumerate(envois):
+        par_envoi[v].append(nx + k)
+    for v, l in par_vendeur.items():
+        e, nombre, total = par_envoi[v], sum(maxi[j] for j in l), sum(maxi[j] * utiles[j][0].prix for j in l)
+        contrainte([(j, 1) for j in e], 1)     # un seul envoi, qui accepte le nombre de cartes et leur valeur
+        contrainte([(j, 1) for j in l] + [(j, -min(nombre, envois[j - nx][1][0])) for j in e], 0)
+        contrainte([(j, utiles[j][0].prix) for j in l] + [(j, -min(total, envois[j - nx][1][1])) for j in e], 0)
+        contrainte([(j, reglages.cartes_min) for j in e] + [(j, -1) for j in l], 0)
+        contrainte([(j, 1) for j in e] + [(j, -1) for j in l if utiles[j][3]], 0)
+        for j in l:
+            contrainte([(j, 1)] + [(k, -maxi[j]) for k in e], 0)
+    if reglages.colis_max:
+        contrainte([(nx + k, 1) for k in range(len(envois))], reglages.colis_max)
+    if reglages.budget:
+        contrainte([(j, u[0].prix) for j, u in enumerate(utiles)] + [(nx + k, t[2]) for k, (_, t) in enumerate(envois)], reglages.budget)
+    cout = np.array([o.prix - valeur for o, _, valeur, _ in utiles] + [t[2] + reglages.gain for _, t in envois])
+    r = milp(cout, constraints=LinearConstraint(csr_matrix((valeurs, (lignes, colonnes)), (len(bornes), n)), -np.inf, bornes),
+             integrality=np.ones(n), bounds=Bounds(0, np.array(maxi + [1] * len(envois))),
+             options={"time_limit": limite_s, "mip_rel_gap": 1e-6})
+    if r.x is None:
+        raise ValueError("Le calcul des colis n'a pas abouti : réessaie, ou réduis le nombre de listes.")
+    choisis = defaultdict(list)
+    for j, (o, cle, valeur, vraie) in enumerate(utiles):
+        q = round(r.x[j])
+        if q:
+            choisis[o.vendeur].append((o, cle, valeur, vraie, q))
+    return dict(choisis), {v: (t[3], t[2]) for k, (v, t) in enumerate(envois) if r.x[nx + k] > 0.5}, r.status == 0
 
 
 # ---------------------------------------------------------------- page d'achat

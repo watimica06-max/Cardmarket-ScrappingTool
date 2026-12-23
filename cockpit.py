@@ -286,13 +286,19 @@ class Cockpit:
         """Ajoute les cartes choisies au panier Cardmarket, sans rien commander."""
         if sys.platform != "win32":
             raise Erreur("L'ajout automatique ne marche que sous Windows.")
-        articles = []
+        optimiseur, articles = charger("2_optimiser_panier.py"), []
+        try:
+            corrections = optimiseur.lire_corrections()
+        except SystemExit as e:
+            raise Erreur(str(e))
         for a in corps.get("articles") or []:
             try:
                 article = scrap.Article(str(a["cle"]), str(a["nom"]), str(a["lien"]), str(a["vendeur"]), str(a["etat"]),
                                         str(a["langue"]), bool(a["reverse"]), float(a["prix"]), int(a["quantite"]))
             except (KeyError, TypeError, ValueError):
                 raise Erreur("Carte illisible dans le panier.")
+            # sur le site, l'offre porte toujours l'état annoncé par le vendeur
+            article.etat = optimiseur.etat_annonce(corrections, article.vendeur, article.url, article.etat, article.langue, article.reverse, article.prix)
             if (not re.match(r"https://www\.cardmarket\.com/\w\w/Pokemon/Products/Singles/[^/?#]+/[^/?#]+", article.url)
                     or not re.fullmatch(r"[\w.\-]+", article.vendeur) or not 1 <= article.quantite <= 50):
                 raise Erreur(f"Carte refusée : {article.nom} chez {article.vendeur}")
@@ -335,7 +341,8 @@ class Cockpit:
         with self.calculs:
             if tour < self.demande:
                 return {"perime": True}
-            fichiers = [DOSSIER / n for n in ("listings.csv", "frais_port.csv", "vendeurs.csv")]
+            fichiers = [DOSSIER / n for n in ("listings.csv", "frais_port.csv", "vendeurs.csv", "corrections.json",
+                                                    "vendeurs_exclus.txt")]
             cle = (tuple(reglages.items()), tuple(f.stat().st_mtime_ns if f.exists() else 0 for f in fichiers))
             if cle not in self.cache:
                 optimiseur = charger("2_optimiser_panier.py")
@@ -364,6 +371,57 @@ class Cockpit:
                 ventes_nouveau=max(0, int(corps.get("ventes_nouveau") or 0))), criteres)
         except (TypeError, ValueError, SystemExit) as e:
             raise Erreur(str(e))
+
+    def colis(self, corps):
+        """Les colis à prendre et les cartes à attendre."""
+        optimiseur = charger("2_optimiser_panier.py")
+        try:
+            defaut = optimiseur.ReglagesColis()
+            def nombre(nom, mini, maxi):
+                return min(maxi, max(mini, float(corps[nom]))) if corps.get(nom) is not None else getattr(defaut, nom)
+            demandes = corps.get("bonus") or {}
+            with self.calculs:
+                return optimiseur.colis(optimiseur.Config(
+                    suivi=str(corps.get("suivi") or "prudent"), ventes_nouveau=max(0, int(corps.get("ventes_nouveau") or 0)),
+                    sans_nouveaux=bool(corps.get("sans_nouveaux")), exclus=tuple(str(v) for v in corps.get("exclus") or []),
+                    cartes=tuple(str(c) for c in corps.get("cartes") or [])), optimiseur.ReglagesColis(
+                    bonus=tuple((e, min(20.0, max(0.1, float(demandes.get(e, b))))) for e, b in defaut.bonus),
+                    affaire=nombre("affaire", 0, 95), ecart=nombre("ecart", 0, 1000), complement=nombre("complement", 0, 500),
+                    fois=nombre("fois", 0, 100), gain=nombre("gain", 0, 1000), cartes_min=int(nombre("cartes_min", 1, 40)),
+                    par_colis=int(nombre("par_colis", 1, 50)), budget=nombre("budget", 0, 100000), prix_max=nombre("prix_max", 0, 100000), prix_min=nombre("prix_min", 0, 100000),
+                    etats=tuple(e for e in optimiseur.ETATS if e in (corps.get("etats") or [])),
+                    reverses=corps.get("reverses") if corps.get("reverses") in ("sans", "seules") else "",
+                    colis_max=int(nombre("colis_max", 0, 1000)),
+                    gardes=tuple({"vendeur": str(g["vendeur"]), "lignes": [{
+                        **{k: str(x[k]) for k in ("carte", "lien", "etat", "langue")}, "reverse": bool(x["reverse"]),
+                        "prix": float(x["prix"]), "quantite": max(1, int(x["quantite"]))} for x in g["lignes"]]}
+                        for g in corps.get("gardes") or [])))
+        except (KeyError, TypeError, ValueError, SystemExit) as e:
+            raise Erreur(str(e))
+
+    def corrections(self):
+        try:
+            return {"corrections": charger("2_optimiser_panier.py").lire_corrections()}
+        except SystemExit as e:
+            raise Erreur(str(e))
+
+    def corriger(self, corps):
+        """Écarte une offre, corrige son état, le confirme, ou annule une correction (avis vide)."""
+        optimiseur = charger("2_optimiser_panier.py")
+        try:
+            avis, prix = str(corps.get("avis") or ""), float(corps["prix"])
+            textes = [str(corps[k])[:300] for k in ("vendeur", "nom", "lien", "etat", "langue")]
+        except (KeyError, TypeError, ValueError):
+            raise Erreur("Offre illisible.")
+        if avis not in ("", "ecarter", "ok", *optimiseur.ETATS):
+            raise Erreur("Correction inconnue.")
+        with self.ecriture:
+            try:
+                return {"corrections": optimiseur.corriger(*textes, bool(corps.get("reverse")), prix, avis)}
+            except PermissionError:
+                raise Erreur("corrections.json est utilisé par un autre programme : réessaie.")
+            except SystemExit as e:
+                raise Erreur(str(e))
 
     def vendeurs(self):
         optimiseur = charger("2_optimiser_panier.py")
@@ -490,7 +548,7 @@ class Requete(BaseHTTPRequestHandler):
         if chemin == "/api/releve":
             m = re.search(r"depuis=(\d+)", requete)
             return self.traiter(c.releve.etat, int(m.group(1)) if m else 0)
-        actions = {"/api/etat": c.etat, "/api/vendeurs": c.vendeurs, "/api/frais": c.frais}
+        actions = {"/api/etat": c.etat, "/api/vendeurs": c.vendeurs, "/api/frais": c.frais, "/api/corrections": c.corrections}
         if chemin in actions:
             return self.traiter(actions[chemin])
         self.envoyer(404, {"erreur": "Page inconnue."})
@@ -511,7 +569,7 @@ class Requete(BaseHTTPRequestHandler):
                    "/api/releve/stop": c.arreter_releve,
                    "/api/releve/reprendre": c.reprendre,
                    "/api/releve/connecte": c.confirmer_connexion, "/api/parcourir": c.parcourir, "/api/panier": c.panier,
-                   "/api/affaires": c.affaires,
+                   "/api/affaires": c.affaires, "/api/colis": c.colis, "/api/correction": c.corriger,
                    "/api/vendeurs": c.corriger_vendeur, "/api/frais": c.enregistrer_frais, "/api/quitter": self.quitter,
                    "/api/redemarrer": self.redemarrer}
         if self.path in actions:

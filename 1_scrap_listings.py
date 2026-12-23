@@ -75,7 +75,7 @@ ILLISIBLE = DOSSIER / "offre_illisible.log"      # dernier exemple d'offre que l
 DERNIERE_SOURCE = DOSSIER / "derniere_source.txt"
 LISTES = DOSSIER / "listes.json"                  # les listes suivies et leurs cartes
 COLONNES = ["Carte", "Quantité voulue", "Vendeur", "Etat", "Langue", "Reverse", "Prix", "Stock",
-            "Conforme", "Suivi seul", "Ventes", "Coupé", "Relevé le", "Lien"]
+            "Conforme", "Suivi seul", "Ventes", "Commentaire", "Coupé", "Relevé le", "Lien"]
 FORMAT_DATE = "%d/%m/%Y %H:%M"
 
 ATTENTE_CONNEXION = 30         # secondes laissées pour se connecter après l'ouverture de la première page
@@ -237,12 +237,18 @@ def est_conforme(s, prix, etat, langue, reverse):
         or s.prix_max and prix > s.prix_max)
 
 
-def ligne_offre(s, vendeur, prix, etat, langue, reverse, suivi, ventes, stock, maintenant):
+def propre(commentaire):
+    """Commentaire du vendeur sur une ligne, sans ce qu'Excel prendrait pour une formule au début."""
+    return " ".join(commentaire.split()).lstrip("=+-@ ")[:300]
+
+
+def ligne_offre(s, vendeur, prix, etat, langue, reverse, suivi, ventes, stock, maintenant, commentaire=""):
     return {
         **ligne_vide(s), "Vendeur": vendeur, "Etat": etat or "?", "Langue": langue or "?",
         "Reverse": "oui" if reverse else "non", "Prix": f"{prix:.2f}".replace(".", ","), "Stock": stock,
         "Conforme": "oui" if est_conforme(s, prix, etat, langue, reverse) else "non",
-        "Suivi seul": "oui" if suivi else "non", "Ventes": ventes, "Relevé le": maintenant}
+        "Suivi seul": "oui" if suivi else "non", "Ventes": ventes, "Commentaire": propre(commentaire),
+        "Relevé le": maintenant}
 
 
 NOTES = {"outstanding", "very good", "good", "average", "bad", "this seller has not enough sales to get a rating"}
@@ -280,7 +286,8 @@ def analyser_jetons(jetons, s):
         etat = langue = ""
         prix = stock = None
         reverse = suivi = inachetable = False
-        for texte, *_ in bloc:
+        textes, infobulles = [], []            # commentaire du vendeur : un texte, ou une icône si la fenêtre est étroite
+        for texte, _, genre in bloc:
             bas = texte.lower()
             if not etat and texte in ETATS:
                 etat = texte
@@ -296,6 +303,11 @@ def analyser_jetons(jetons, s):
                 prix = prix_en_nombre(texte)
             elif prix is not None and stock is None and re.fullmatch(r"\d+", texte):
                 stock = texte
+            elif langue and prix is None and not texte.startswith("<img") and bas not in LANGUES:
+                if genre == "Text":
+                    textes.append(texte)
+                elif genre == "Group" and not re.fullmatch(r"(first|1st) edition|signed|altered|playset|foil", bas):
+                    infobulles.append(texte)
         tous.append(prix)
         if not prix:
             ecartees["sans prix lisible"] += 1
@@ -304,7 +316,8 @@ def analyser_jetons(jetons, s):
         elif inachetable:
             ecartees["non vendue(s) en France"] += 1
         else:
-            lignes.append(ligne_offre(s, vendeur, prix, etat, langue, reverse, suivi, ventes, stock or "1", maintenant))
+            lignes.append(ligne_offre(s, vendeur, prix, etat, langue, reverse, suivi, ventes, stock or "1", maintenant,
+                                      " ".join(textes) or " ".join(dict.fromkeys(infobulles))))
     return lignes, ecartees, tous
 
 
@@ -458,9 +471,12 @@ def lire_offres(html, s):
             ecartees["non vendue(s) en France"] += 1
             continue
         stock_el = art.select_one(".item-count")
+        mot = art.select_one(".product-comments .text-truncate")
+        bulle = art.select_one(".product-comments [aria-label]")
         m = re.search(r"\d+", stock_el.get_text() if stock_el else "")
         lignes.append(ligne_offre(s, a.get_text(strip=True), prix, etat, langue, reverse, suivi, ventes,
-                                  m.group(0) if m else "1", maintenant))
+                                  m.group(0) if m else "1", maintenant,
+                                  mot.get_text(" ", strip=True) if mot else bulle["aria-label"] if bulle else ""))
     return lignes or [{**ligne_vide(s), "Relevé le": maintenant}], ecartees
 
 
@@ -1025,7 +1041,8 @@ class Windows:
         self.u.GetWindowRect(self.fenetre, ctypes.byref(r))
         self.place = self.place or (r.left, r.top, max(600, r.right - r.left), max(500, r.bottom - r.top))
         droite, bas = self._coin()
-        self.u.SetWindowPos(self.fenetre, -1, droite - LISERE, bas - 40, 900, 700, 0x10)      # au-dessus, sans activer
+        self.u.SetWindowPos(self.fenetre, -1, droite - LISERE, bas - 40, 1300, 800, 0x10)     # au-dessus, sans activer
+        # assez large pour que le site affiche les commentaires des vendeurs
 
     def _coin(self):
         """Bas à droite de l'écran le plus à droite, hors barre des tâches : rien ne déborde sur un autre écran."""
