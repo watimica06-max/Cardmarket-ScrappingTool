@@ -1,34 +1,38 @@
-# Cockpit cartes
+# Card cockpit
 
-Un cockpit local pour acheter et vendre ses cartes Pokémon au bon prix sur Cardmarket.
+**English** · [Français](README.fr.md)
 
-Il relève les offres de tes listes Wants, calcule le panier le moins cher port compris, repère les bonnes affaires et tient à jour les prix de tes propres ventes. Tout tourne sur ton PC : la page s'ouvre dans ton navigateur, et son serveur n'écoute que sur `127.0.0.1`.
+A local cockpit for buying and selling Pokémon cards at the right price on Cardmarket.
 
-![Colis à prendre : les commandes qui valent le coup, port compris](docs/images/colis.png)
+It scans the offers for your Wants lists, works out the cheapest basket with shipping included, spots good deals and keeps the prices of your own sales up to date. Everything runs on your PC: the page opens in your browser, and its server only listens on `127.0.0.1`.
 
-*Les captures montrent des données inventées.*
+![Parcels to buy: the orders that are worth it, shipping included](docs/images/en/colis.png)
 
-## Ce qu'il fait
+*The screenshots show made-up data.*
 
-**Pour acheter**
+## What it does
 
-- **Panier d'une liste** : l'achat le moins cher pour les cartes choisies, en répartissant les vendeurs et les frais de port.
-- **Colis à prendre** : les commandes qui valent le coup aujourd'hui, et un prix cible pour les cartes à attendre.
-- **Bonnes affaires** : les prix qui décrochent du marché, et un avis sur les autres cartes du même vendeur.
-- **Nouveautés** : ce qui a changé entre deux relevés, et l'historique des prix de chaque carte.
+**To buy**
 
-**Pour vendre**
+- **Parcels to buy**: the orders worth placing today, and a target price for the cards that can wait.
+- **Basket for a list**: the cheapest way to buy the chosen cards, spread across sellers and shipping costs.
+- **Deals**: prices that break away from the market, and advice on the same seller's other cards.
+- **What's new**: what changed between two scans, and the price history of each card.
 
-- **Mes ventes** : compare chacune de tes offres au marché, conseille un prix et le modifie sur le site.
+**To sell**
 
-**Pour régler**
+- **My sales**: compares each of your offers with the market, suggests a price and changes it on the site.
 
-- **Listes et relevé** : tes listes Wants et la lecture des offres, en arrière-plan après la première carte.
-- **Vendeurs et port** : les nouveaux vendeurs et la grille des tarifs.
+**To set up**
+
+- **Lists and scan**: your Wants lists and the reading of offers, in the background after the first card.
+- **Sellers and shipping**: new sellers and the table of shipping costs.
+
+The interface is available in English and French. Switch at the bottom of the menu.
 
 ## Installation
 
-Il faut Windows, Python 3.12 et un navigateur connecté à ton compte Cardmarket. Le programme est testé avec Edge.
+You need Windows, Python 3.12 and a browser signed in to your Cardmarket account. The program is tested with Edge.
 
 ```powershell
 git clone https://github.com/watimica06-max/Cardmarket-ScrappingTool.git
@@ -42,67 +46,70 @@ cd Cardmarket-ScrappingTool
 python -m pip install -r requirements.txt
 ```
 
-Double-clique ensuite sur `Cardmarket.bat`. Sans Git, utilise le bouton **Code** puis **Download ZIP**.
+Then double-click `Cardmarket.bat`. Without Git, use the **Code** button, then **Download ZIP**.
 
-## Premier achat
+## Your first purchase
 
-1. Dans **Listes et relevé**, colle le lien d'une liste Wants, coche-la, choisis **Mettre à jour** et clique sur **Lancer le relevé**.
-2. Cardmarket s'ouvre. Connecte-toi si besoin et reste devant l'écran pour la première carte.
-3. Une notification te dit quand tu peux faire autre chose. Une autre te rappelle si une page bloque.
-4. Ouvre **Colis à prendre** pour partir des bons plans, ou **Panier d'une liste** pour acheter une liste précise.
+1. In **Lists and scan**, paste the link to a Wants list, tick it, choose **Update** and click **Start the scan**.
+2. Cardmarket opens. Sign in if needed and stay at the screen for the first card.
+3. A notification tells you when you can do something else. Another one calls you back if a page gets stuck.
+4. Open **Parcels to buy** to start from the best offers, or **Basket for a list** to buy a specific list.
 
-![Panier : le total le moins cher selon le mode de suivi](docs/images/panier.png)
+![Basket: the cheapest total for each tracking mode](docs/images/en/panier.png)
 
-Le cockpit peut ajouter les cartes à ton panier Cardmarket. Il ne passe jamais la commande.
+The cockpit can add the cards to your Cardmarket cart. It never places the order.
 
-Si une photo ou un message du vendeur change la donne, le menu **Corriger** écarte l'offre ou rectifie son état. La correction vaut partout et reste après un nouveau relevé.
+If a photo or a message from the seller changes things, the **Correct** menu skips the offer or fixes its condition. The correction applies everywhere and survives a new scan.
 
-![Nouveautés : les affaires apparues depuis le relevé précédent](docs/images/nouveautes.png)
+![What's new: the deals that appeared since the previous scan](docs/images/en/nouveautes.png)
 
-Sur chaque écran, le titre donne le résultat et **Mes règles** résume les réglages en cours : **Modifier** les ouvre. Clique sur une carte pour voir son détail à droite. La ligne de points place son prix parmi les autres offres, de la moins chère à la plus chère.
+On every screen, the title gives the result and **My rules** sums up the current settings: **Edit** opens them. Click a card to see its details on the right. The line of dots places its price among the other offers, from cheapest to most expensive.
 
-## Aligner ses prix de vente
+## Aligning your selling prices
 
-1. Dans **Mes ventes**, clique sur **Mettre à jour** : le cockpit lit tes offres, puis la page de chaque carte.
-2. Choisis les cartes à aligner : prix, extension, état, langue, rareté, Reverse.
-3. Choisis le prix visé et les garde-fous. Une forte baisse ou une forte hausse passe dans **À vérifier**.
-4. Coche une seule carte et lance **Essai sans enregistrer** : le formulaire est rempli, mais pas validé.
-5. Si le résultat te convient, clique sur **Modifier** et vérifie cette carte sur le site avant de continuer.
+1. In **My sales**, click **Update**: the cockpit reads your offers, then the page of each card.
+2. Choose the cards to align: price, set, condition, language, rarity, Reverse.
+3. Choose the target price and the safeguards. A large drop or a large rise goes to **To check**.
+4. Tick a single card and start a **Dry run**: the form is filled in but not submitted.
+5. If the result looks right, click **Change** and check that card on the site before going further.
 
-![Mes ventes : prix conseillés et garde-fous](docs/images/ventes.png)
+![My sales: suggested prices and safeguards](docs/images/en/ventes.png)
 
-Une offre est comparée à la même carte, dans la même langue et dans le même état ou mieux. Tu peux exclure une carte, lui fixer un prix minimum ou corriger le prix conseillé à la main. **Tout faire, prix compris**, dans **Autres actions**, se débloque après une première modification réussie.
+An offer is compared with the same card, in the same language and in the same condition or better. You can exclude a card, give it a minimum price or correct the suggested price by hand. **Do everything, prices included**, under **Other actions**, unlocks after a first successful change.
 
-Ce module est récent : commence par des cartes peu chères.
+This module is recent: start with inexpensive cards.
 
-## Tes données
+## Your data
 
-Le dossier `Panier` est créé au premier lancement. Il contient tes listes, les offres, les vendeurs, l'historique et tes réglages. Git l'ignore : il reste sur ton PC. Le programme ne demande jamais ton mot de passe, tu te connectes toi-même sur le site.
+The `Panier` folder is created on first launch. It holds your lists, the offers, the sellers, the history and your settings. Git ignores it: it stays on your PC. The program never asks for your password, you sign in to the site yourself.
 
-Pour ne jamais voir un vendeur, ou ton propre compte, écris son pseudo dans `Panier/vendeurs_exclus.txt`, un par ligne.
+To never see a seller, or your own account, write the username in `Panier/vendeurs_exclus.txt`, one per line.
 
-## En cas de souci
+## Troubleshooting
 
-| Problème | Solution |
+| Problem | Solution |
 |---|---|
-| La fenêtre signale un module manquant | Relance `python -m pip install -r requirements.txt` |
-| Le relevé est en pause | Règle la page dans le navigateur, puis clique sur **Reprendre** |
-| La lecture automatique échoue | Coche **Faire Ctrl+S moi-même** dans **Listes et relevé** |
-| Le cockpit ne répond plus | Relance `Cardmarket.bat` |
+| The window reports a missing module | Run `python -m pip install -r requirements.txt` again |
+| The scan is paused | Fix the page in the browser, then click **Resume** |
+| Automatic reading fails | Tick **Press Ctrl+S myself** in **Lists and scan** |
+| The cockpit no longer responds | Run `Cardmarket.bat` again |
 
-Le relevé s'appuie sur la mise en page de Cardmarket : si le site change, il peut falloir adapter `1_scrap_listings.py`.
+The scan relies on Cardmarket's page layout: if the site changes, `1_scrap_listings.py` may need adapting.
 
-## Fichiers
+## Files
 
-| Fichier | Rôle |
+The code and its comments are in French. `anglais.json` holds the English texts.
+
+| File | Role |
 |---|---|
-| `Cardmarket.bat` | Lance le cockpit |
-| `cockpit.py` | Serveur local |
-| `cockpit.html` | Page du cockpit |
-| `1_scrap_listings.py` | Relevé des offres et remplissage du panier Cardmarket |
-| `2_optimiser_panier.py` | Calcul du panier, des colis et des bonnes affaires |
-| `3_ventes.py` | Lecture de tes offres, prix conseillés et modification sur le site |
+| `Cardmarket.bat` | Starts the cockpit |
+| `cockpit.py` | Local server |
+| `cockpit.html` | Cockpit page |
+| `anglais.json` | English translation |
+| `1_scrap_listings.py` | Scans offers and fills the Cardmarket cart |
+| `2_optimiser_panier.py` | Works out baskets, parcels and deals |
+| `3_ventes.py` | Reads your offers, suggests prices and changes them on the site |
 
 ---
 
-Sous [licence MIT](LICENSE). Projet personnel, sans lien avec Cardmarket, Nintendo ou The Pokémon Company.
+Released under the [MIT licence](LICENSE). Personal project, not affiliated with Cardmarket, Nintendo or The Pokémon Company.

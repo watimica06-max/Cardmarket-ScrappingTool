@@ -31,9 +31,11 @@ RACINE = Path(__file__).resolve().parent
 DOSSIER = RACINE / "Panier"
 PAGE_RELAIS = """<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="referrer" content="no-referrer">
 <title>%s</title><body style="font:16px 'Segoe UI',sans-serif;padding:2rem;max-width:40rem">
-<h1 style="font-size:1.2rem">Fenêtre du relevé</h1>
-<p>Cette fenêtre passe toute seule d'une carte à l'autre. Laisse-la ouverte et utilise une autre fenêtre pour naviguer.</p>
+<h1 style="font-size:1.2rem">%s</h1>
+<p>%s</p>
 <p><a id="suivante" href="/relais/suivante" rel="noreferrer">Carte suivante</a></p></body></html>"""
+TEXTES_RELAIS = ("Fenêtre du relevé",
+                 "Cette fenêtre passe toute seule d'une carte à l'autre. Laisse-la ouverte et utilise une autre fenêtre pour naviguer.")
 PORT = 8770
 INACTIVITE = 2 * 3600          # secondes sans requête avant l'arrêt du serveur
 LIMITE_CALCUL = 60             # secondes au maximum par calcul de panier
@@ -50,6 +52,34 @@ VERSION = version()
 
 class Erreur(Exception):
     """Message à montrer tel quel dans la page."""
+
+
+def langue(accepte=None):
+    """« fr » ou « en » : le choix fait dans la page, sinon la langue du navigateur (accepte), sinon le français."""
+    try:
+        choix = (DOSSIER / "langue.txt").read_text(encoding="utf-8").strip()
+    except OSError:
+        choix = ""
+    return choix if choix in ("fr", "en") else "fr" if accepte is None or accepte.strip().lower().startswith("fr") else "en"
+
+
+def traduire(texte):
+    """Une phrase du programme dans la langue choisie, d'après anglais.json. Même règle que tS() dans la page."""
+    if langue() != "en":
+        return texte
+    phrases = json.loads((RACINE / "anglais.json").read_text(encoding="utf-8"))["serveur"]
+    for fr, en in sorted(phrases.items(), key=lambda x: -len(re.sub(r"\{\d+#?\}", "", x[0]))):
+        modele = "".join(r"(\d+)" if m.endswith("#}") and m.startswith("{") else "(.+?)" if re.fullmatch(r"\{\d+\}", m) else re.escape(m)
+                         for m in re.split(r"(\{\d+#?\})", fr))
+        m = re.fullmatch(modele, texte, re.IGNORECASE)
+        if m:
+            r = re.sub(r"\{(\d+)\}", lambda x: traduire(m.group(int(x.group(1)) + 1)), en)
+            return r[0].upper() + r[1:] if texte[0].isupper() else r
+    return texte
+
+
+def notifier(titre, texte):
+    scrap.notifier(traduire(titre), traduire(texte))
 
 
 def charger(fichier):
@@ -146,8 +176,8 @@ class Releve:
             if trouvees:
                 print(f"{trouvees} : regarde le module Nouveautés.")
             if self.relais and not self.stop.is_set():
-                scrap.notifier("Relevé terminé" if reussi else "Relevé incomplet",
-                               (trouvees or "Tes listes sont à jour.") if reussi else "Regarde le journal dans le cockpit.")
+                notifier("Relevé terminé" if reussi else "Relevé incomplet",
+                         (trouvees or "Tes listes sont à jour.") if reussi else "Regarde le journal dans le cockpit.")
             return reussi
         self.lancer("releve", travail)
 
@@ -168,7 +198,7 @@ class Releve:
             automate.delai = delai
             reussi = ventes.travailler(etapes, automate, self.stop.is_set, self.connexion, self.relais, tout, changements, essai, suivi)
             if self.relais and not self.stop.is_set():
-                scrap.notifier("Mes ventes : terminé" if reussi else "Mes ventes : à regarder", "Le détail est dans le cockpit.")
+                notifier("Mes ventes : terminé" if reussi else "Mes ventes : à regarder", "Le détail est dans le cockpit.")
             return reussi
         self.lancer(genre, travail)
 
@@ -179,7 +209,7 @@ class Releve:
         try:
             self.automate = scrap.Automate(scrap.Windows()) if sys.platform == "win32" else None
             if self.automate:
-                self.automate.notifier = scrap.notifier
+                self.automate.notifier = notifier
             self.reussi = travail(self.automate)
             if self.reussi:
                 self.fait = self.total
@@ -256,6 +286,12 @@ class Cockpit:
             "ventes_nouveau": optimiseur.VENTES_NOUVEAU, "perime": version() != VERSION,
             "lettre": scrap.prix_lettre(),
         }
+
+    def choisir_langue(self, corps):
+        if corps.get("langue") not in ("fr", "en"):
+            raise Erreur("Demande illisible.")
+        (DOSSIER / "langue.txt").write_text(corps["langue"], encoding="utf-8")
+        return {"ok": True}
 
     def ajouter_liste(self, corps):
         """Ajoute une liste. Un fichier est lu tout de suite, une liste Wants au moment du relevé."""
@@ -619,12 +655,17 @@ class Requete(BaseHTTPRequestHandler):
         c = self.cockpit
         if chemin == "/":
             return self.envoyer(200, (RACINE / "cockpit.html").read_bytes(), "text/html; charset=utf-8")
+        if chemin == "/langue.js":
+            choix = langue(self.headers.get("Accept-Language") or "")
+            (DOSSIER / "langue.txt").write_text(choix, encoding="utf-8")     # les notifications suivent la page
+            textes = (RACINE / "anglais.json").read_text(encoding="utf-8") if choix == "en" else "{}"
+            return self.envoyer(200, f'const LANGUE = "{choix}", ANGLAIS = {textes};'.encode("utf-8"), "text/javascript; charset=utf-8")
         if chemin.startswith("/relais"):
             self.server.derniere_requete = time.monotonic()
             cible = c.releve.relais.cible if c.releve.relais and c.releve.en_cours else ""
             if chemin == "/relais/suivante" and cible.startswith("https://www.cardmarket.com/"):
                 return self.envoyer(302, b"", "text/html; charset=utf-8", cible)
-            return self.envoyer(200, (PAGE_RELAIS % scrap.TITRE_RELAIS).encode("utf-8"), "text/html; charset=utf-8")
+            return self.envoyer(200, (PAGE_RELAIS % (scrap.TITRE_RELAIS, *map(traduire, TEXTES_RELAIS))).encode("utf-8"), "text/html; charset=utf-8")
         if chemin == "/api/ping":
             return self.traiter(lambda: {"cockpit": str(RACINE), "version": VERSION})
         if chemin == "/api/releve":
@@ -653,7 +694,7 @@ class Requete(BaseHTTPRequestHandler):
                    "/api/releve/connecte": c.confirmer_connexion, "/api/parcourir": c.parcourir, "/api/panier": c.panier,
                    "/api/affaires": c.affaires, "/api/colis": c.colis, "/api/nouveautes": c.nouveautes, "/api/historique": c.historique, "/api/correction": c.corriger,
                    "/api/vendeurs": c.corriger_vendeur, "/api/frais": c.enregistrer_frais, "/api/quitter": self.quitter,
-                   "/api/redemarrer": self.redemarrer}
+                   "/api/redemarrer": self.redemarrer, "/api/langue": c.choisir_langue}
         if self.path in actions:
             return self.traiter(actions[self.path], corps)
         self.envoyer(404, {"erreur": "Page inconnue."})
