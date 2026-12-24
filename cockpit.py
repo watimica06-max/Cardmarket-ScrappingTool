@@ -27,6 +27,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from itertools import count
 from pathlib import Path
 
+import pays as lieux
+
 RACINE = Path(__file__).resolve().parent
 DOSSIER = RACINE / "Panier"
 PAGE_RELAIS = """<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="referrer" content="no-referrer">
@@ -44,7 +46,7 @@ _numeros = count(1)
 
 def version():
     """Change dès que le programme est modifié : le cockpit déjà ouvert sait alors qu'il doit redémarrer."""
-    return ",".join(str((RACINE / f).stat().st_mtime_ns) for f in ("cockpit.py", "1_scrap_listings.py", "3_ventes.py"))
+    return ",".join(str((RACINE / f).stat().st_mtime_ns) for f in ("cockpit.py", "1_scrap_listings.py", "3_ventes.py", "pays.py"))
 
 
 VERSION = version()
@@ -284,8 +286,55 @@ class Cockpit:
                        for cle, x in listes.items()],
             "modes": [{"cle": k, "nom": v[0], "aide": v[1]} for k, v in optimiseur.MODES.items()],
             "ventes_nouveau": optimiseur.VENTES_NOUVEAU, "perime": version() != VERSION,
-            "lettre": scrap.prix_lettre(),
+            "lettre": scrap.prix_lettre(), "reglages": self.reglages(),
         }
+
+    def reglages(self):
+        """Réglages personnels, et l'état des tarifs de port vers ce pays."""
+        r, ports = lieux.lire(), lieux.lire_ports()
+        return {**r, "liste": [[p, n, fr] for p, (n, fr) in lieux.PAYS.items()], "ports": {"date": ports["date"], "pays": len(ports["pays"])},
+                "numero": lieux.PAYS[r["pays"]][0]}
+
+    def regler(self, corps):
+        if self.releve.en_cours:
+            raise Erreur("Attends la fin du travail en cours pour changer ces réglages.")
+        try:
+            lieux.enregistrer(corps)
+        except ValueError as e:
+            raise Erreur(str(e))
+        self.cache.clear()
+        return self.reglages()
+
+    def charger_ports(self, _):
+        with self.ecriture:
+            ports, echecs = lieux.charger_ports()
+        self.cache.clear()
+        if not ports["pays"]:
+            raise Erreur("Tarifs introuvables : le site d'aide de Cardmarket ne répond pas. Réessaie plus tard, ou saisis-les à la main.")
+        return {**self.reglages(), "echecs": echecs}
+
+    def ports(self, corps):
+        """La grille d'un pays ; avec « lignes », l'enregistre."""
+        pays, lignes = str(corps.get("pays") or ""), []
+        if "lignes" in corps:
+            for x in corps["lignes"] or []:
+                envoi = str(x.get("envoi") or "").strip()[:80]
+                try:
+                    cartes, valeur, prix = int(x["cartes"]), *(float(str(x[k] or 0).replace(",", ".")) for k in ("valeur", "prix"))
+                except (KeyError, TypeError, ValueError):
+                    raise Erreur(f"Montant ou nombre de cartes invalide : {envoi or 'ligne sans nom'}")
+                if not envoi or cartes < 1 or not 0 <= prix < 1000 or valeur < 0:
+                    raise Erreur(f"Ligne invalide : {envoi or 'sans nom'}")
+                lignes.append([envoi, cartes, bool(x.get("suivi")), min(valeur or lieux.SANS_PLAFOND, lieux.SANS_PLAFOND), round(prix, 2)])
+            try:
+                with self.ecriture:
+                    lieux.enregistrer_port(pays, lignes)
+            except ValueError as e:
+                raise Erreur(str(e))
+            self.cache.clear()
+        p = lieux.lire_ports()
+        return {"pays": pays, "date": p["date"], "manuel": pays in p["manuels"], "lignes": [
+            {"envoi": e, "cartes": n, "suivi": s, "valeur": "" if v >= lieux.SANS_PLAFOND else v, "prix": c} for e, n, s, v, c in p["pays"].get(pays, [])]}
 
     def choisir_langue(self, corps):
         if corps.get("langue") not in ("fr", "en"):
@@ -445,7 +494,7 @@ class Cockpit:
             if tour < self.demande:
                 return {"perime": True}
             fichiers = [DOSSIER / n for n in ("listings.csv", "frais_port.csv", "vendeurs.csv", "corrections.json",
-                                                    "vendeurs_exclus.txt")]
+                                                    "vendeurs_exclus.txt", "reglages.json", "ports.json")]
             cle = (tuple(reglages.items()), tuple(f.stat().st_mtime_ns if f.exists() else 0 for f in fichiers))
             if cle not in self.cache:
                 optimiseur = charger("2_optimiser_panier.py")
@@ -549,10 +598,10 @@ class Cockpit:
                 if x["Vendeur"]:
                     v = tous.setdefault(x["Vendeur"].lower(), {
                         "nom": x["Vendeur"], "ventes": x.get("Ventes") or "", "cartes": 0,
-                        "suivi": (x.get("Suivi seul") or "") == "oui"})
+                        "suivi": (x.get("Suivi seul") or "") == "oui", "pays": x.get("Pays") or lieux.FRANCE})
                     v["cartes"] += 1
         for v, nouveau in corrections.items():
-            tous.setdefault(v, {"nom": v, "ventes": "", "cartes": 0, "suivi": False})["correction"] = nouveau
+            tous.setdefault(v, {"nom": v, "ventes": "", "cartes": 0, "suivi": False, "pays": ""})["correction"] = nouveau
         return {"vendeurs": sorted(tous.values(), key=lambda v: (-v["cartes"], v["nom"].lower()))}
 
     def corriger_vendeur(self, corps):
@@ -694,7 +743,8 @@ class Requete(BaseHTTPRequestHandler):
                    "/api/releve/connecte": c.confirmer_connexion, "/api/parcourir": c.parcourir, "/api/panier": c.panier,
                    "/api/affaires": c.affaires, "/api/colis": c.colis, "/api/nouveautes": c.nouveautes, "/api/historique": c.historique, "/api/correction": c.corriger,
                    "/api/vendeurs": c.corriger_vendeur, "/api/frais": c.enregistrer_frais, "/api/quitter": self.quitter,
-                   "/api/redemarrer": self.redemarrer, "/api/langue": c.choisir_langue}
+                   "/api/redemarrer": self.redemarrer, "/api/langue": c.choisir_langue, "/api/reglages": c.regler,
+                   "/api/ports": c.ports, "/api/ports/charger": c.charger_ports}
         if self.path in actions:
             return self.traiter(actions[self.path], corps)
         self.envoyer(404, {"erreur": "Page inconnue."})

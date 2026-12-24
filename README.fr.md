@@ -26,7 +26,8 @@ Il relève les offres de tes listes Wants, calcule le panier le moins cher port 
 **Pour régler**
 
 - **Listes et relevé** : tes listes Wants et la lecture des offres, en arrière-plan après la première carte.
-- **Vendeurs et port** : les nouveaux vendeurs et la grille des tarifs.
+- **Vendeurs et port** : les nouveaux vendeurs et les frais de port, pays par pays.
+- **Réglages** : ton pseudo, ton pays, et si tu acceptes les vendeurs étrangers.
 
 L'interface existe en français et en anglais. Le choix se fait en bas du menu.
 
@@ -47,6 +48,17 @@ python -m pip install -r requirements.txt
 ```
 
 Double-clique ensuite sur `Cardmarket.bat`. Sans Git, utilise le bouton **Code** puis **Download ZIP**.
+
+## Réglages personnels
+
+Ouvre **Réglages** avant ton premier relevé.
+
+- **Mon pseudo** : tes propres offres ne te sont jamais proposées à l'achat.
+- **Mon pays** : la France par défaut. Il sert à filtrer les vendeurs et à calculer le port.
+- **Vendeurs acceptés** : ton pays seulement, ou tous les pays.
+- **Charger les tarifs officiels** : lit les frais de port vers ton pays sur la [page d'aide de Cardmarket](https://help.cardmarket.com/fr/ShippingCosts), pour une trentaine de pays. C'est nécessaire pour acheter à l'étranger, ou si tu n'es pas en France.
+
+Tu peux corriger chaque grille dans **Vendeurs et port**. Après un passage à l'international, relance un relevé : les offres étrangères n'étaient pas gardées.
 
 ## Premier achat
 
@@ -83,7 +95,7 @@ Ce module est récent : commence par des cartes peu chères.
 
 Le dossier `Panier` est créé au premier lancement. Il contient tes listes, les offres, les vendeurs, l'historique et tes réglages. Git l'ignore : il reste sur ton PC. Le programme ne demande jamais ton mot de passe, tu te connectes toi-même sur le site.
 
-Pour ne jamais voir un vendeur, ou ton propre compte, écris son pseudo dans `Panier/vendeurs_exclus.txt`, un par ligne.
+Pour ne jamais voir un vendeur, écris son pseudo dans `Panier/vendeurs_exclus.txt`, un par ligne.
 
 ## En cas de souci
 
@@ -106,6 +118,7 @@ Le relevé s'appuie sur la mise en page de Cardmarket : si le site change, il pe
 | `anglais.json` | Traduction anglaise |
 | `1_scrap_listings.py` | Relevé des offres et remplissage du panier Cardmarket |
 | `2_optimiser_panier.py` | Calcul du panier, des colis et des bonnes affaires |
+| `pays.py` | Réglages personnels, pays et frais de port |
 | `3_ventes.py` | Lecture de tes offres, prix conseillés et modification sur le site |
 
 ---

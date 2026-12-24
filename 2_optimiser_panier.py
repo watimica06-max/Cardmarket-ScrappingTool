@@ -28,7 +28,7 @@ import sqlite3
 import sys
 import unicodedata
 import webbrowser
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from html import escape
@@ -40,6 +40,8 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import Bounds, LinearConstraint, milp
 from scipy.sparse import csr_matrix
+
+import pays as lieux
 
 DOSSIER = Path(__file__).resolve().parent / "Panier"
 LISTINGS = DOSSIER / "listings.csv"
@@ -53,13 +55,15 @@ SORTIE = DOSSIER / "panier_a_acheter.html"
 BASE = "https://www.cardmarket.com"
 EXCLUS_TXT = DOSSIER / "vendeurs_exclus.txt"      # ton propre compte et les vendeurs à éviter, un par ligne
 VENDEURS_EXCLUS = ({v.strip().lower() for v in EXCLUS_TXT.read_text(encoding="utf-8-sig").splitlines() if v.strip()}
-                   if EXCLUS_TXT.exists() else set())
+                   if EXCLUS_TXT.exists() else set()) | {lieux.lire()["pseudo"].lower()} - {""}
 ETATS = ["MT", "NM", "EX", "GD", "LP", "PL", "PO"]   # du meilleur au moins bon
 PRIX_FACTICE = 9_000           # au-delà, le vendeur bloque sa carte : ce n'est pas un vrai prix
 PENALITE = 100_000             # coût fictif d'une carte non achetée : on l'évite toujours si possible
 
 # Au-delà de ce montant, l'envoi suivi est obligatoire.
 SEUIL_SUIVI = 25.0
+CHEZ_MOI = lieux.lire()["pays"]
+PAYS_VENDEUR = {}              # vendeur en minuscules -> son pays, d'après le relevé
 SEUIL_SUIVI_NOUVEAU = 0.0      # le même seuil pour un nouveau vendeur : fixé par le mode de suivi
 # Cardmarket ne publie pas de montant minimum pour les nouveaux vendeurs : d'où le choix du mode.
 MODES = {   # mode -> (nom, explication, seuil des nouveaux vendeurs)
@@ -239,6 +243,9 @@ def lire_listings():
         VENTES.update(zip(df["Vendeur"].str.lower(), df["Ventes"] if "Ventes" in df.columns else ""))
     else:
         alertes.append("Relevé fait avec l'ancienne version (offres et envois suivis incomplets) : refais le script 1")
+    if "Pays" in df.columns:
+        PAYS_VENDEUR.update((v.lower(), p) for v, p in zip(df["Vendeur"], df["Pays"]) if v and p)
+    reglages, grilles, sans_tarif = lieux.lire(), lire_frais(), Counter()
     for lien, bloc in df.groupby("Lien", sort=False):
         i, premiere = len(cartes), bloc.iloc[0]
         cartes.append(Carte(premiere["Carte"], int(premiere["Quantité voulue"]), lien))
@@ -250,7 +257,10 @@ def lire_listings():
             alertes.append(f"{premiere['Carte']} : prix datant de {(datetime.now() - releve).days} jours")
         bonnes = [o for o in bloc.to_dict("records")
                   if o["Vendeur"] and o["Conforme"].strip().lower() == "oui"
-                  and o["Vendeur"].lower() not in VENDEURS_EXCLUS]
+                  and o["Vendeur"].lower() not in VENDEURS_EXCLUS
+                  and lieux.accepte(pays_vendeur(o["Vendeur"]), reglages)]
+        sans_tarif.update(pays_vendeur(o["Vendeur"]) for o in bonnes if pays_vendeur(o["Vendeur"]) not in grilles)
+        bonnes = [o for o in bonnes if pays_vendeur(o["Vendeur"]) in grilles]
         if not bonnes:
             alertes.append(f"{premiere['Carte']} : aucune offre conforme")
         for o in bonnes:
@@ -264,13 +274,25 @@ def lire_listings():
                     etat, verif = (etat, "ok") if c["avis"] == "ok" else (c["avis"], etat)
             offres.append(Offre(i, o["Vendeur"], etat, o["Langue"], o["Reverse"] == "oui", prix, int(o["Stock"] or 1), o["Relevé le"],
                                 o.get("Commentaire", ""), verif))
+    alertes += [f"{n} offre(s) sans frais de port connus ({lieux.PAYS.get(p, (0, p))[1]}) : charge les tarifs dans « Vendeurs et port »"
+                for p, n in sans_tarif.most_common()]
     return cartes, offres, alertes
 
 
 # ---------------------------------------------------------------- frais de port
 
+def pays_vendeur(vendeur):
+    return PAYS_VENDEUR.get(vendeur.lower(), lieux.FRANCE)
+
+
 def lire_frais():
-    """[(envoi, cartes max, suivi, coût emballage compris)]"""
+    """{pays du vendeur: [(envoi, cartes max, suivi, coût emballage compris, valeur max)]} vers mon pays."""
+    autres = {p: [(envoi, n, suivi, cout, valeur) for envoi, n, suivi, valeur, cout in lignes]
+              for p, lignes in lieux.lire_ports()["pays"].items()}
+    return {**autres, lieux.FRANCE: _lire_france()} if CHEZ_MOI == lieux.FRANCE else autres
+
+
+def _lire_france():
     if not FRAIS_CSV.exists():
         FRAIS_CSV.write_text(FRAIS_DEFAUT, encoding="utf-8-sig")
         print(f"Grille des frais de port créée : {FRAIS_CSV}")
@@ -278,7 +300,7 @@ def lire_frais():
     if list(df.columns) != FRAIS_DEFAUT.splitlines()[0].split(";"):
         sys.exit(f"{FRAIS_CSV.name} n'a pas les colonnes attendues : renomme-le, il sera recréé.")
     return [(envoi, int(cartes), str(suivi).strip().lower() == "oui",
-             round(float(affranchissement) + float(emballage), 2))
+             round(float(affranchissement) + float(emballage), 2), lieux.SANS_PLAFOND)
             for envoi, cartes, suivi, affranchissement, emballage in df.itertuples(index=False)]
 
 
@@ -289,8 +311,9 @@ def seuil_suivi(vendeur):
 
 
 def tranches(frais, vendeur):
-    """[(cartes max, valeur max, coût, envoi)] : sans suivi, la valeur est plafonnée."""
-    return [(n, 99_999.0 if suivi else seuil_suivi(vendeur), c, envoi) for envoi, n, suivi, c in frais]
+    """[(cartes max, valeur max, coût, envoi)] depuis le pays du vendeur : sans suivi, la valeur est plafonnée."""
+    return [(n, valeur if suivi else min(valeur, seuil_suivi(vendeur)), c, envoi)
+            for envoi, n, suivi, c, valeur in frais.get(pays_vendeur(vendeur), [])]
 
 
 def frais_colis(frais, vendeur, nb, valeur):
@@ -518,7 +541,7 @@ def calculer(config, limite_s=120):
                 and str(VENTES.get(v, "")).isdigit() and nouveau != (int(VENTES[v]) < VENTES_NOUVEAU)]
     if ecart > 0.005:
         alertes.append(f"Calcul arrêté avant la fin : il reste peut-être jusqu'à {euros(ecart)} à gagner")
-    suivis = {envoi for envoi, _, suivi, _ in frais if suivi}
+    suivis = {envoi for lignes in frais.values() for envoi, _, suivi, *_ in lignes if suivi}
     return {"cartes": cartes, "offres": offres, "quantites": quantites, "manquants": [int(m) for m in manquants],
             "ecart": float(ecart), "total_cartes": total_cartes, "port": port, "detail": detail,
             "economie": round(economie, 2), "alertes": alertes, "suivis": suivis,
@@ -538,7 +561,7 @@ def resume(res):
         "economie": res["economie"], "optimal": res["ecart"] <= 0.005, "manquants": sum(res["manquants"]),
         "alertes": res["alertes"], "complements": res["complements"],
         "vendeurs": [{"nom": v, "ventes": VENTES.get(v.lower(), ""), "nouveau": v.lower() in NOUVEAUX_VENDEURS,
-                      "nb": nb, "valeur": valeur, "port": port, "envoi": envoi, "suivi": envoi in res["suivis"],
+                      "nb": nb, "valeur": valeur, "port": port, "envoi": envoi, "suivi": envoi in res["suivis"], "pays": pays_vendeur(v),
                       "tranches": res["tranches"][v],
                       "lignes": sorted(lignes[v], key=lambda x: x["carte"])}
                      for v, (nb, valeur, port, envoi)
@@ -750,12 +773,13 @@ def affaires(config, criteres):
                            o.prix, o.stock, suivant, 1 + sum(p.prix < o.prix for p in memes), len(memes),
                            1 + sum(p.prix < o.prix for p in groupe), len(groupe),
                            raisons, courant, o.commentaire, [] if o.verif else defauts(o.commentaire), o.verif])
+    frais = lire_frais()
     return {
         "commentaires": any(o.commentaire for o in offres),
         "cartes": [{"lien": c.lien, "nom": c.nom, "releve": dates.get(i, "")} for i, c in enumerate(cartes)],
         "vendeurs": [{"nom": v, "ventes": VENTES.get(v.lower(), ""), "nouveau": v.lower() in NOUVEAUX_VENDEURS,
-                      "seuil": seuil_suivi(v)} for v in vendeurs],
-        "frais": [[n, suivi, cout, envoi] for envoi, n, suivi, cout in lire_frais()], "etats": ETATS,
+                      "pays": pays_vendeur(v), "tranches": tranches(frais, v)} for v in vendeurs],
+        "etats": ETATS,
         "offres": lignes}
 
 
@@ -790,7 +814,9 @@ def _marche(config, reglages):
     voulus, exclus = config.cartes and set(config.cartes), {v.lower() for v in config.exclus}
     m = SimpleNamespace(cartes=cartes, offres=offres, bonus=dict(reglages.bonus), frais=lire_frais(), groupes=defaultdict(list),
                         noms={}, quantites={}, references={})          # noms : cartes cherchées ici
-    m.part, vues = round(min(c for _, _, _, c in m.frais) / max(1, reglages.par_colis), 2), set()
+    parts, vues = {p: round(min(x[3] for x in lignes) / max(1, reglages.par_colis), 2) for p, lignes in m.frais.items() if lignes}, set()
+    m.part = parts.get(CHEZ_MOI) or min(parts.values(), default=0.0)
+    m.part_de = lambda vendeur: parts.get(pays_vendeur(vendeur), m.part)              # part de port d'une carte, selon le pays
     for o in offres:
         carte = cartes[o.carte]
         cle = carte.lien.split("?")[0], bool(re.search(r"isReverseHolo=Y", carte.lien, re.I))
@@ -804,7 +830,7 @@ def _marche(config, reglages):
             m.groupes[cle].append(o)
     for cle, groupe in m.groupes.items():
         groupe.sort(key=lambda o: o.prix)
-        m.references[cle] = _reference([(o.vendeur, (o.prix + m.part) / m.bonus[o.etat], o.reverse) for o in groupe], cle[1])
+        m.references[cle] = _reference([(o.vendeur, (o.prix + m.part_de(o.vendeur)) / m.bonus[o.etat], o.reverse) for o in groupe], cle[1])
     return m
 
 
@@ -823,8 +849,9 @@ def _reference(couts, reverse_exigee):
 
 
 def _trop_chere(o, groupe, part, fois):
-    ailleurs = min((p.prix for p in groupe if p.vendeur != o.vendeur), default=None)
-    return bool(fois and ailleurs is not None and o.prix + part > fois * (ailleurs + part) + 1e-9)
+    """part(vendeur) : la part de port d'une carte achetée chez lui."""
+    ailleurs = min((p.prix + part(p.vendeur) for p in groupe if p.vendeur != o.vendeur), default=None)
+    return bool(fois and ailleurs is not None and o.prix + part(o.vendeur) > fois * ailleurs + 1e-9)
 
 
 def _vraie_affaire(prix, valeur, reglages):
@@ -902,7 +929,7 @@ def nouveautes(config, reglages, jours=0):
             if not r or m.cartes[o.carte].lien != lien:
                 continue
             valeur, e = r * m.bonus[o.etat], evolution(o, lien, historique, jours)
-            if e and e[0] != "hausse" and _vraie_affaire(o.prix, valeur, reglages) and not _trop_chere(o, groupe, m.part, reglages.fois):
+            if e and e[0] != "hausse" and _vraie_affaire(o.prix, valeur, reglages) and not _trop_chere(o, groupe, m.part_de, reglages.fois):
                 affaires.append({
                     "carte": carte.nom, "lien": lien, "vendeur": o.vendeur, "ventes": VENTES.get(o.vendeur.lower(), ""),
                     "nouveau": o.vendeur.lower() in NOUVEAUX_VENDEURS, "etat": o.etat, "langue": o.langue, "reverse": o.reverse,
@@ -911,7 +938,7 @@ def nouveautes(config, reglages, jours=0):
                     "ailleurs": [[p.prix, p.etat, p.reverse] for p in groupe if p.vendeur != o.vendeur][:4]})
         # la carte telle qu'elle était au départ
         alors = [x for x in passees[lien] if x[5] <= depart and (x[6] is None or x[6] > depart) and x[1] in m.bonus and x[4] < PRIX_FACTICE]
-        r0 = _reference([(v, (p + m.part) / m.bonus[e], rev) for v, e, _, rev, p, *_ in alors], cle[1])
+        r0 = _reference([(v, (p + m.part_de(v)) / m.bonus[e], rev) for v, e, _, rev, p, *_ in alors], cle[1])
         if r0:
             encore = {(o.vendeur, o.verif if o.verif in ETATS else o.etat, o.langue, o.reverse) for o in groupe}
             for v, e, langue, rev, p, debut, fin in alors:
@@ -967,7 +994,7 @@ def colis(config, reglages, limite_s=30):
                     or reglages.reverses and o.reverse != (reglages.reverses == "seules")
                     or valeur - o.prix < max(0.01, o.prix * reglages.complement / 100) or reglages.prix_max and o.prix > reglages.prix_max
                     or config.sans_nouveaux and o.vendeur.lower() in NOUVEAUX_VENDEURS
-                    or _trop_chere(o, groupe, part, reglages.fois)):
+                    or _trop_chere(o, groupe, m.part_de, reglages.fois)):
                 continue
             utiles.append((o, cle, valeur, _vraie_affaire(o.prix, valeur, reglages)))
 
@@ -986,6 +1013,7 @@ def colis(config, reglages, limite_s=30):
             "lignes": [_ligne_colis(cartes, o, cle, v, vraie, q) for o, cle, v, vraie, q in sorted(lignes, key=lambda x: x[0].prix - x[2])]})
     for c in gardes + resultat:
         c["tranches"] = tranches(frais, c["nom"])                      # pour recalculer le port dans la page
+        c["pays"] = pays_vendeur(c["nom"])
         for x in c["lignes"]:
             x["ailleurs"] = [[p.prix, p.etat, p.reverse] for p in groupes[x["cle"]] if p.vendeur != c["nom"]][:4]
             e = evolution(SimpleNamespace(vendeur=c["nom"], **{k: x[k] for k in ("etat", "langue", "reverse", "prix", "verif")}), x["lien"], historique)

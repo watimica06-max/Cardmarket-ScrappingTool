@@ -128,7 +128,7 @@ select.corriger{max-width:9.5rem;padding:.2rem .5rem;min-height:36px;border-colo
 .colis li.fait a{opacity:.55}
 #zone-ventes input[type=number]{width:6rem;text-align:right;font-weight:700;font-size:1.1rem;font-variant-numeric:tabular-nums}
 #s-actions{position:sticky;bottom:0;border-radius:0 0 12px 12px;z-index:1}
-#table-frais input[type=text],#table-frais input[type=number]{width:6.5rem;text-align:right}#table-frais td:first-child input{width:13rem;text-align:left}
+#vue-frais td input[type=text],#vue-frais td input[type=number]{width:6.5rem;text-align:right}#vue-frais td:first-child input{width:13rem;text-align:left}#f-lignes td:first-child input{width:20rem}
 @media(max-width:1150px){.deux,.deux:has(#detail-affaires[hidden]){grid-template-columns:minmax(0,1fr)}.cote{position:static;max-height:none}}
 @media(max-width:820px){body{display:block}.menu{position:static;width:auto;height:auto;padding:.8rem 1rem;gap:.6rem}nav{flex-direction:row;overflow-x:auto}nav span{display:none}nav button{white-space:nowrap}
  .menu .bas{display:flex;align-items:center;margin:0}main{padding:1.1rem 1rem}h1{font-size:1.6rem}}
@@ -148,6 +148,7 @@ select.corriger{max-width:9.5rem;padding:.2rem .5rem;min-height:36px;border-colo
     <span>Données</span>
     <button data-vue="releve">Listes et relevé</button>
     <button data-vue="vendeurs">Vendeurs et port</button>
+    <button data-vue="reglages">Réglages</button>
   </nav>
   <div class="bas"><span id="voyant" class="petit" role="status"></span><div class="langues" role="group" aria-label="Langue / Language"><button data-langue="fr" lang="fr">Français</button><button data-langue="en" lang="en">English</button></div><button id="quitter">Quitter</button></div>
 </aside>
@@ -350,7 +351,7 @@ select.corriger{max-width:9.5rem;padding:.2rem .5rem;min-height:36px;border-colo
     <div class="champs">
       <label>Ma place parmi les moins chers <input type="number" id="s-rang" min="1" max="20"></label>
       <label>Écart sous le concurrent (€) <input type="number" id="s-ecart" min="0" step="0.01"></label>
-      <label>Concurrents <select id="s-pays"><option value="">de tous les pays</option><option value="France">en France seulement</option></select></label>
+      <label>Concurrents <select id="s-pays"><option value="">de tous les pays</option><option value="France">de mon pays seulement</option></select></label>
       <label title="Un exemplaire bradé sera vite vendu : inutile de descendre à son niveau. 0 pour toujours suivre le moins cher">Ignorer un prix isolé (% sous le suivant) <input type="number" id="s-isole" min="0" max="95" step="5"></label>
       <label class="case" title="Une NM à 2 € empêche de vendre une LP à 2,50 €"><input type="checkbox" id="s-meilleurs"> Compter aussi les meilleurs états</label>
     </div>
@@ -397,7 +398,14 @@ select.corriger{max-width:9.5rem;padding:.2rem .5rem;min-height:36px;border-colo
 <section id="vue-frais" hidden>
   <h1>Vendeurs et port</h1>
   <div class="rang onglets"><button aria-pressed="false" data-aller="vendeurs">Vendeurs</button><button aria-pressed="true" data-aller="frais">Frais de port</button></div>
-  <div class="bloc table">
+  <div class="rang"><label>Vendeurs de <select id="f-pays"></select></label><button id="f-charger">Charger les tarifs officiels</button><span id="f-info" class="doux" role="status"></span></div>
+  <div class="bloc table" id="f-ailleurs" hidden>
+    <div class="haut"><p id="f-aide"></p></div>
+    <div class="defile"><table><thead><tr><th>Envoi</th><th>Cartes max.</th><th>Suivi</th><th>Valeur max. (€)</th><th>Prix payé (€)</th><th></th></tr></thead>
+    <tbody id="f-lignes"></tbody></table></div>
+    <div class="rang bas"><button id="f-ajouter">Ajouter un envoi</button><button class="fort" id="f-enregistrer">Enregistrer</button><button class="lien" id="f-officiels" hidden>Revenir aux tarifs officiels</button></div>
+  </div>
+  <div class="bloc table" id="f-france">
     <div class="haut"><p>Frais facturés par Cardmarket. Prix payé = affranchissement + emballage. Le calcul prend l'envoi le moins cher autorisé.</p></div>
     <div class="defile"><table><thead><tr><th>Envoi</th><th>Cartes max.</th><th>Suivi</th><th>Affranchissement (€)</th><th>Emballage (€)</th><th class="n">Prix payé</th><th></th></tr></thead>
     <tbody id="table-frais"></tbody></table></div>
@@ -405,6 +413,31 @@ select.corriger{max-width:9.5rem;padding:.2rem .5rem;min-height:36px;border-colo
       <button id="ajouter-frais">Ajouter un envoi</button>
       <button class="fort" id="enregistrer-frais">Enregistrer</button>
     </div>
+  </div>
+</section>
+
+<section id="vue-reglages" hidden>
+  <h1>Réglages</h1>
+  <div class="bloc">
+    <h2>Moi</h2>
+    <div class="champs">
+      <label>Mon pseudo Cardmarket <input type="text" id="r-pseudo" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Facultatif"></label>
+      <label>Mon pays <select id="r-pays"></select></label>
+    </div>
+    <p class="doux" style="margin-top:.8rem">Tes propres offres ne te seront jamais proposées à l'achat. Ton pays sert à filtrer les vendeurs et à calculer le port.</p>
+  </div>
+  <div class="bloc">
+    <h2>Vendeurs acceptés</h2>
+    <div class="lances" style="margin:0">
+      <button type="button" data-monde="non"><strong id="r-chez-moi"></strong><span>Port moins cher et livraison plus rapide</span></button>
+      <button type="button" data-monde="oui"><strong>Tous les pays</strong><span>Plus d'offres, avec le port de chaque pays compté dans le prix</span></button>
+    </div>
+    <p id="r-zone" class="doux" style="margin-top:.8rem"></p>
+  </div>
+  <div class="bloc">
+    <h2>Frais de port officiels</h2>
+    <p id="r-ports"></p>
+    <div class="rang" style="margin-top:.8rem"><button class="fort" id="r-charger">Charger les tarifs officiels</button><button data-aller="frais">Voir les grilles</button><span id="r-info" class="doux" role="status"></span></div>
   </div>
 </section>
 </main>
@@ -427,6 +460,7 @@ const MODELES = LANGUE !== "en" ? [] : Object.entries(ANGLAIS.serveur).sort((a, 
   + fr.split(/(\{\d+#?\})/).map(m => /^\{\d+#\}$/.test(m) ? "(\\d+)" : /^\{\d+\}$/.test(m) ? "(.+?)" : m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("") + "$", "i"), en]);
 function tS(texte) {
   if (LANGUE !== "en" || !texte) return texte;
+  if (texte in ANGLAIS.mots) return ANGLAIS.mots[texte];
   const [, debut, corps] = texte.match(/^(\s*(?:! )?)([^]*)$/);
   for (const [modele, en] of MODELES) {
     const m = corps.match(modele);
@@ -484,7 +518,10 @@ function h(nom, props = {}, ...enfants) {
   el.append(...enfants.flat().filter(e => e !== null && e !== undefined && e !== false));
   return el;
 }
-const lien = (url, texte) => h("a", {href: url.startsWith("https://www.cardmarket.com/") ? url : "#", target: "_blank", rel: "noopener"}, texte);
+/* L'adresse d'une carte lui sert d'identifiant et contient toujours sellerCountry=12 ; à l'ouverture, le filtre suit tes réglages. */
+const adresseCarte = url => !etat.reglages || !url.includes("/Products/Singles/") ? url : url.replace(/([?&])sellerCountry=\d+(&?)/i,
+  (_, avant, apres) => etat.reglages.international ? (apres ? avant : "") : `${avant}sellerCountry=${etat.reglages.numero}${apres}`);
+const lien = (url, texte) => h("a", {href: url.startsWith("https://www.cardmarket.com/") ? adresseCarte(url) : "#", target: "_blank", rel: "noopener"}, texte);
 
 let minuterie;
 function dire(texte) {
@@ -536,6 +573,10 @@ function frise(prix, autres, avant) {
   return h("div", {className: "frise", role: "img", "aria-label": t`${euros(miens[0])}, face à ${autres.length ? autres.map(a => a[1]).join(", ") : t("aucune autre offre")}`},
     autres.map(a => point(a[0], "", a[1])), avant ? point(avant, "avant", t`Mon prix : ${euros(avant)}`) : "", prix ? point(prix, "moi", (avant ? t("Nouveau prix : ") : t("Cette offre : ")) + euros(prix)) : "");
 }
+const nomPays = p => LANGUE === "en" ? p : etat.reglages?.liste.find(x => x[0] === p)?.[2] ?? p;
+/* Le pays d'un vendeur, seulement s'il n'est pas dans le tien. */
+const ailleursPays = p => p && etat.reglages && p !== etat.reglages.pays ? `, ${nomPays(p)}` : "";
+const puceZone = () => !etat.reglages ? "" : etat.reglages.international ? t("International compris") : t`${nomPays(etat.reglages.pays)} seulement`;
 const texteOffre = ([p, e, rev]) => `${e}${rev ? " Reverse" : ""} ${euros(p)}`;
 /* Les offres en liste, la mienne surlignée. autres : [[prix, état, reverse, vendeur]] */
 const listeOffres = (x, autres) => h("div", {className: "offres"}, [...autres.map(a => [...a.slice(0, 4), false]), [x.prix, x.etat, x.reverse, "", true]].sort((a, b) => a[0] - b[0] || b[4] - a[4])
@@ -574,7 +615,7 @@ function dessinerFraicheur() {
 }
 
 /* ---------- navigation */
-const vues = {colis: () => montrerColis(), panier: () => montrerPanier(), nouveautes: () => montrerNouveautes(), affaires: () => montrerAffaires(), releve: null, ventes: () => chargerVentes(), vendeurs: () => chargerVendeurs(), frais: () => chargerFrais()};
+const vues = {colis: () => montrerColis(), panier: () => montrerPanier(), nouveautes: () => montrerNouveautes(), affaires: () => montrerAffaires(), releve: null, ventes: () => chargerVentes(), vendeurs: () => chargerVendeurs(), frais: () => chargerFrais(), reglages: () => dessinerReglages()};
 function aller(vue) {
   if (!(vue in vues)) vue = "colis";
   for (const v in vues) $("#vue-" + v).hidden = v !== vue;
@@ -659,7 +700,7 @@ function dessinerExclus() {
   $("#exclus").hidden = !reglages.exclus.length;
   $("#exclus").replaceChildren(t("Vendeurs exclus :"), ...reglages.exclus.map(v =>
     h("button", {title: t("Réintégrer ") + v, onclick: () => { reglages.exclus = reglages.exclus.filter(x => x !== v); changer(); }}, v + " ✕")));
-  puces("#p-puces", [t`Nouveau vendeur : moins de ${pluriel(reglages.ventes_nouveau ?? 0, t("vente"))}`, reglages.sans_nouveaux ? t("Sans nouveaux vendeurs") : "", reglages.max_vendeurs ? t`${pluriel(reglages.max_vendeurs, t("vendeur"))} au plus` : t("Nombre de vendeurs libre"),
+  puces("#p-puces", [puceZone(), t`Nouveau vendeur : moins de ${pluriel(reglages.ventes_nouveau ?? 0, t("vente"))}`, reglages.sans_nouveaux ? t("Sans nouveaux vendeurs") : "", reglages.max_vendeurs ? t`${pluriel(reglages.max_vendeurs, t("vendeur"))} au plus` : t("Nombre de vendeurs libre"),
     reglages.voir_autres ? t("Avec mes autres listes") : ""]);
 }
 const cleAchat = (v, x) => `${v.nom}|${x.lien}|${x.prix}`;
@@ -759,7 +800,7 @@ function dessinerResultat() {
     alertes.length ? h("div", {className: "bloc alertes"}, h("strong", {}, t("À vérifier")), h("ul", {}, alertes.map(a => h("li", {}, a)))) : "",
     ...r.vendeurs.map(v => [v, a.colis.get(v.nom)]).map(([v, k]) => h("div", {className: "bloc table"},
       h("div", {className: "haut rang"},
-        h("div", {}, h("h3", {}, lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(v.nom)}/Offers/Singles`, v.nom)), h("span", {className: "doux"}, `${k.envoi} ${euros(k.port)}`)),
+        h("div", {}, h("h3", {}, lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(v.nom)}/Offers/Singles`, v.nom)), h("span", {className: "doux"}, `${k.envoi} ${euros(k.port)}${ailleursPays(v.pays)}`)),
         v.nouveau && h("span", {className: "puce attention"}, t`Nouveau, ${v.ventes === "" ? t("ventes inconnues") : pluriel(+v.ventes, t("vente"))}`),
         h("strong", {className: "pousse n total"}, euros(k.valeur + k.port)),
         h("button", {title: t("Recalculer sans ce vendeur"), onclick: () => { reglages.exclus = [...reglages.exclus, v.nom]; changer(); }}, t("Exclure"))),
@@ -834,6 +875,8 @@ async function chargerEtat() {
   resColis = resNouv = null;
   if (!$("#vue-colis").hidden) await montrerColis();
   if (!$("#vue-nouveautes").hidden) await montrerNouveautes();
+  if (!$("#vue-frais").hidden) await chargerFrais();
+  if (!$("#vue-reglages").hidden) dessinerReglages();
 }
 
 /* ---------- relevé */
@@ -1037,7 +1080,7 @@ function remplirK() {
 function noterK() { garder("colis", reglagesK); pucesColis(); clearTimeout(attenteCalcul); attenteCalcul = setTimeout(tenter(chercherColis), 500); }
 function pucesColis() {
   const r = reglagesK, noms = etat.listes.filter(l => r.listes.includes(l.cle)).map(l => l.nom);
-  puces("#k-puces", [r.budget ? t`Budget ${euros(r.budget)}` : t("Budget libre"), fourchette(r.prix_min, r.prix_max, t("Cartes")), noms.length ? noms.length > 2 ? t`${noms.length} listes` : noms.join(", ") : t("Toutes les listes"), r.etats.length ? r.etats.join(", ") : t("Tous les états"),
+  puces("#k-puces", [puceZone(), r.budget ? t`Budget ${euros(r.budget)}` : t("Budget libre"), fourchette(r.prix_min, r.prix_max, t("Cartes")), noms.length ? noms.length > 2 ? t`${noms.length} listes` : noms.join(", ") : t("Toutes les listes"), r.etats.length ? r.etats.join(", ") : t("Tous les états"),
     {sans: t("Sans Reverse"), seules: t("Reverse seulement")}[r.reverses], r.gain ? t`Gain d'au moins ${euros(r.gain)}` : "", r.cartes_min > 1 ? t`${r.cartes_min} cartes par colis` : "", r.colis_max ? t`${r.colis_max} colis au plus` : "",
     r.nouveaux && !reglages.sans_nouveaux ? "" : t("Sans nouveaux vendeurs"), reglages.exclus.length ? t`${pluriel(reglages.exclus.length, t("vendeur"))} exclu${reglages.exclus.length > 1 ? "s" : ""}` : ""]);
 }
@@ -1123,7 +1166,7 @@ function dessinerColis() {
     return h("div", {className: "bloc table"},
       h("div", {className: "haut rang"},
         h("div", {}, h("h3", {}, lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(c.nom)}/Offers/Singles`, c.nom)),
-          h("span", {className: "doux"}, `${c.ventes === "" ? t("ventes inconnues") : pluriel(+c.ventes, t("vente"))}${k.lignes.length ? `, ${k.envoi.charAt(0).toLowerCase() + k.envoi.slice(1)} ${euros(k.port)}` : ""}`)),
+          h("span", {className: "doux"}, `${c.ventes === "" ? t("ventes inconnues") : pluriel(+c.ventes, t("vente"))}${k.lignes.length ? `, ${ailleursPays(c.pays) ? k.envoi : k.envoi.charAt(0).toLowerCase() + k.envoi.slice(1)} ${euros(k.port)}` : ""}${ailleursPays(c.pays)}`)),
         c.nouveau ? h("span", {className: "puce attention"}, t("nouveau vendeur")) : "", garde ? h("span", {className: "puce attention"}, t("gardé")) : "",
         h("div", {className: "pousse n"}, h("div", {className: "total"}, k.lignes.length ? euros(k.prix + k.port) : "–"), h("div", {className: "doux"}, !k.lignes.length ? "" : k.gain > 0 ? t`${euros(k.gain)} de gain` : h("span", {className: "baisse"}, t("pas rentable ainsi")))),
         boutonRemplir(k.lignes.map(x => ({cle: cleAchat(c, x), nom: x.carte, lien: x.lien, vendeur: c.nom, etat: x.etat, langue: x.langue, reverse: x.reverse, prix: x.prix, quantite: x.quantite})))),
@@ -1267,7 +1310,7 @@ function infoAffaires() {
 }
 function pucesAffaires() {
   const n = criteres.signaux.length;
-  puces("#a-puces", [t`Au moins ${euros(criteres.euros)} et ${nombreFr(criteres.pct)} % d'écart`, t`Confirmé par ${pluriel(criteres.appuis, t("vendeur"))}`, proximite.fois ? t`Au plus ${nombreFr(proximite.fois)} × la moins chère` : "", criteres.prix_max ? t`Jusqu'à ${euros(criteres.prix_max)}` : "",
+  puces("#a-puces", [puceZone(), t`Au moins ${euros(criteres.euros)} et ${nombreFr(criteres.pct)} % d'écart`, t`Confirmé par ${pluriel(criteres.appuis, t("vendeur"))}`, proximite.fois ? t`Au plus ${nombreFr(proximite.fois)} × la moins chère` : "", criteres.prix_max ? t`Jusqu'à ${euros(criteres.prix_max)}` : "",
     n < 4 ? t`${pluriel(n, t("type"))} d'affaire sur 4` : "", reglages.sans_nouveaux ? t("Sans nouveaux vendeurs") : ""]);
 }
 function montrerAffaires() {
@@ -1296,7 +1339,6 @@ async function chercherAffaires(garderVue) {
 }
 function charger(d) {
   const m = {...d, offres: new Map(), groupes: new Map(), par: d.vendeurs.map(() => [])};
-  m.vendeurs.forEach(v => { v.tranches = d.frais.map(([n, suivi, cout, envoi]) => [n, suivi ? 99999 : v.seuil, cout, envoi]); });
   for (const [c, v, e, langue, reverse, prix, stock, suivant, rang, sur, rangT, surT, signaux, courant, commentaire, defauts, verif] of d.offres) {
     const carte = d.cartes[c], cle = [d.vendeurs[v].nom, carte.lien, e, langue, reverse, prix].join("|");
     if (m.offres.has(cle)) {                                    // deux lignes identiques du même vendeur
@@ -1450,7 +1492,7 @@ function cellulePosition(o) {
     basNormales.length ? h("div", {}, h("strong", {}, t("Normales")), " ", basNormales.map(([e, l]) => `${e} ${l.slice(0, e === o.etat ? 3 : 1).map(prix).join(" / ")}`).join(" · ")) : "",
     h("div", {className: "doux"}, t`${rangTexte(o.rang)} sur ${o.sur} en ${o.etat}, ${rangTexte(o.rangT)} sur ${o.surT} tous états`));
 }
-const nomVendeur = v => [marche.vendeurs[v].nom, marche.vendeurs[v].nouveau ? h("span", {className: "puce attention", style: "margin-left:.4rem"}, t("nouveau")) : ""];
+const nomVendeur = v => [marche.vendeurs[v].nom + ailleursPays(marche.vendeurs[v].pays), marche.vendeurs[v].nouveau ? h("span", {className: "puce attention", style: "margin-left:.4rem"}, t("nouveau")) : ""];
 const boutonVendeur = v => h("button", {onclick: () => { carteOuverte = null; vendeurOuvert = marche.vendeurs[v].nom; dessinerAffaires(); $("#zone-affaires").scrollIntoView({block: "nearest"}); }}, t`Ses ${pluriel(marche.par[v].length, t("carte"))}`);
 const entete = noms => h("thead", {}, h("tr", {}, noms.map(n => n.startsWith(">") ? h("th", {className: "n"}, n.slice(1)) : h("th", {}, n))));
 
@@ -1475,7 +1517,7 @@ function detailAffaire(o) {
   const autres = marche.groupes.get(o.groupe).filter(p => p.v !== o.v).sort((a, b) => a.prix - b.prix).slice(0, 6).map(p => [p.prix, p.etat, p.reverse, marche.vendeurs[p.v].nom]);
   const seul = marche.par[o.v].length === 1 && !panierA.has(o.cle) ? envoiPour(v, 1, o.prix) : null, autre = memeCarte(o);
   $("#detail-affaires").replaceChildren(h("div", {className: "bloc detail"},
-    enTeteDetail(x, [t("chez "), v.nom, v.nouveau ? h("span", {className: "puce attention", style: "margin-left:.4rem"}, t("nouveau")) : ""], [t`${euros(o.ecart)} sous son prix de référence`, seul ? h("div", {className: "petit"}, t`${euros(o.prix + seul.cout)} port compris, seule carte de tes listes chez ce vendeur`) : ""]),
+    enTeteDetail(x, [t("chez "), v.nom + ailleursPays(v.pays), v.nouveau ? h("span", {className: "puce attention", style: "margin-left:.4rem"}, t("nouveau")) : ""], [t`${euros(o.ecart)} sous son prix de référence`, seul ? h("div", {className: "petit"}, t`${euros(o.prix + seul.cout)} port compris, seule carte de tes listes chez ce vendeur`) : ""]),
     mot(o), autre ? h("div", {}, h("span", {className: "puce attention"}, t`déjà au panier chez ${marche.vendeurs[autre.v].nom}`)) : "",
     h("div", {}, h("h4", {style: "margin-bottom:.4rem"}, t("Pourquoi c'est une affaire")), ...[...celluleEcart(o).children].slice(1)),
     h("div", {}, h("h4", {style: "margin-bottom:.4rem"}, t("Les offres les moins chères")), listeOffres(x, autres), h("div", {className: "petit", style: "margin-top:.4rem"}, ...[...cellulePosition(o).children].slice(2))),
@@ -1825,7 +1867,7 @@ $$("[data-ventes]").forEach(b => b.onclick = tenter(async () => {
 }));
 function pucesVentes() {
   const r = ventes.reglages, liste = (l, tout) => l.length ? l.length > 2 ? `${l.length} ${tout}` : l.map(c => t(c)).join(", ") : "";
-  puces("#s-puces", [`${r.rang > 1 ? t`${rangTexte(r.rang)} moins cher` : t("Le moins cher")}${r.ecart ? t`, ${euros(r.ecart)} dessous` : ""}`, r.meilleurs ? t("Même état ou mieux") : t("Même état"), r.pays ? t("Concurrents en France") : t("Tous les pays"), {baisse: t("Baisses seulement"), hausse: t("Hausses seulement")}[r.sens],
+  puces("#s-puces", [`${r.rang > 1 ? t`${rangTexte(r.rang)} moins cher` : t("Le moins cher")}${r.ecart ? t`, ${euros(r.ecart)} dessous` : ""}`, r.meilleurs ? t("Même état ou mieux") : t("Même état"), r.pays ? t("Concurrents de mon pays") : t("Tous les pays"), {baisse: t("Baisses seulement"), hausse: t("Hausses seulement")}[r.sens],
     t`Jamais sous ${euros(r.plancher)}`, fourchette(r.prix_min, r.prix_max, t("Cartes")), liste(r.extensions, t("extensions")), liste(r.etats, t("états")), liste(r.langues, t("langues")), liste(r.raretes, t("raretés")), {sans: t("Sans Reverse"), seules: t("Reverse seulement")}[r.reverses],
     r.gradees ? t("Gradées comprises") : "", Object.keys(r.exclus).length ? t`${pluriel(Object.keys(r.exclus).length, t("carte"))} exclue${Object.keys(r.exclus).length > 1 ? "s" : ""}` : ""]);
 }
@@ -1916,7 +1958,7 @@ function dessinerVendeurs() {
       n === null ? delete v.correction : v.correction = n;
       dire(t`Classement de ${v.nom} enregistré.`); marche = null; changer(); enGardantFoyer(dessinerVendeurs);
     })}, texte);
-    return h("tr", {}, h("td", {}, h("strong", {}, lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(v.nom)}`, v.nom)), v.suivi ? h("div", {className: "doux petit"}, t("Suivi uniquement")) : ""),
+    return h("tr", {}, h("td", {}, h("strong", {}, lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(v.nom)}`, v.nom)), h("div", {className: "doux petit"}, [nomPays(v.pays), v.suivi ? t("Suivi uniquement") : ""].filter(Boolean).join(", "))),
       h("td", {className: "n"}, v.ventes === "" ? "–" : (+v.ventes).toLocaleString(REGION)), h("td", {className: "n"}, String(v.cartes)),
       h("td", {}, h("div", {className: "segment", role: "group", "aria-label": t("Classement de ") + v.nom}, bouton(null, t`Automatique : ${auto}`), bouton(true, t("Nouveau")), bouton(false, t("Habituel")))));
   }));
@@ -1942,7 +1984,73 @@ function ligneFrais(f) {
   return tr;
 }
 const dessinerFrais = d => $("#table-frais").replaceChildren(...d.frais.map(ligneFrais));
-async function chargerFrais() { dessinerFrais(await api("frais")); }
+/* France vers France : ta grille, avec le détail affranchissement + emballage. Les autres : tarifs officiels, ou saisis ici. */
+let paysPort = null;
+async function chargerFrais() {
+  if (!etat.reglages) return;                                  // page pas encore chargée : chargerEtat rappelle
+  paysPort ??= etat.reglages.pays;
+  $("#f-pays").replaceChildren(...etat.reglages.liste.map(([p]) => [nomPays(p), p]).sort((a, b) => a[0].localeCompare(b[0])).map(([nom, p]) => h("option", {value: p}, nom)));
+  $("#f-pays").value = paysPort;
+  const france = paysPort === "France" && etat.reglages.pays === "France";
+  $("#f-france").hidden = !france; $("#f-ailleurs").hidden = france;
+  $("#f-info").textContent = etat.reglages.ports.date ? t`Tarifs officiels du ${etat.reglages.ports.date}` : t("Tarifs officiels pas encore chargés");
+  france ? dessinerFrais(await api("frais")) : dessinerPorts(await api("ports", {pays: paysPort}));
+}
+function dessinerPorts(d) {
+  $("#f-aide").textContent = `${nomPays(d.pays)} → ${nomPays(etat.reglages.pays)}. ` + (d.manuel ? t("Grille saisie à la main : le chargement des tarifs officiels n'y touche pas.")
+    : d.lignes.length ? t("Tarifs officiels de Cardmarket, emballage compris. Tu peux les corriger.") : t("Aucun tarif connu : ses vendeurs ne sont pas proposés. Charge les tarifs officiels ou saisis-les."));
+  $("#f-officiels").hidden = !d.manuel;
+  $("#f-lignes").replaceChildren(...d.lignes.map(lignePort));
+}
+function lignePort(x) {
+  const champ = (cle, props) => h("input", {value: x[cle], "data-cle": cle, ...props});
+  const tr = h("tr", {}, h("td", {}, champ("envoi", {type: "text", "aria-label": t("Envoi")})), h("td", {}, champ("cartes", {type: "number", min: 1, "aria-label": t("Cartes maximum")})),
+    h("td", {}, h("input", {type: "checkbox", checked: x.suivi, "data-cle": "suivi", "aria-label": t("Envoi suivi")})),
+    h("td", {}, champ("valeur", {type: "text", inputMode: "decimal", placeholder: "∞", "aria-label": t("Valeur maximum")})),
+    h("td", {}, champ("prix", {type: "text", inputMode: "decimal", "aria-label": t("Prix payé")})), h("td", {}, h("button", {className: "lien", onclick: () => tr.remove()}, t("Supprimer"))));
+  return tr;
+}
+const portsChanges = () => { marche = null; resColis = resNouv = null; changer(); };
+$("#f-pays").onchange = tenter(async e => { paysPort = e.target.value; await chargerFrais(); });
+$("#f-ajouter").onclick = () => $("#f-lignes").append(lignePort({envoi: "", cartes: 4, suivi: false, valeur: 25, prix: ""}));
+$("#f-enregistrer").onclick = tenter(async () => {
+  dessinerPorts(await api("ports", {pays: paysPort, lignes: $$("#f-lignes tr").map(tr => Object.fromEntries([...tr.querySelectorAll("[data-cle]")].map(i => [i.dataset.cle, i.type === "checkbox" ? i.checked : i.value])))}));
+  dire(t("Frais de port enregistrés.")); portsChanges();
+});
+$("#f-officiels").onclick = tenter(async () => { await api("ports", {pays: paysPort, lignes: []}); await chargerTarifs($("#f-officiels"), $("#f-info")); await chargerFrais(); });
+$("#f-charger").onclick = tenter(async () => { await chargerTarifs($("#f-charger"), $("#f-info")); await chargerFrais(); });
+/* Les tarifs viennent de la page d'aide publique de Cardmarket, une demande par pays. */
+async function chargerTarifs(bouton, info) {
+  bouton.disabled = true; info.textContent = t("Chargement des tarifs…");
+  try {
+    const r = await api("ports/charger", {});
+    etat.reglages = r; portsChanges();
+    dire(t`Tarifs chargés pour ${r.ports.pays} pays.` + (r.echecs.length ? " " + t`Sans réponse : ${r.echecs.map(nomPays).join(", ")}.` : ""));
+  } finally { bouton.disabled = false; info.textContent = ""; }
+}
+
+/* ---------- réglages personnels */
+function dessinerReglages() {
+  const r = etat.reglages;
+  if (!r) return;                                              // page pas encore chargée : chargerEtat rappelle
+  if (document.activeElement !== $("#r-pseudo")) $("#r-pseudo").value = r.pseudo;
+  $("#r-pays").replaceChildren(...r.liste.map(([p]) => [nomPays(p), p]).sort((a, b) => a[0].localeCompare(b[0])).map(([nom, p]) => h("option", {value: p}, nom)));
+  $("#r-pays").value = r.pays;
+  $("#r-chez-moi").textContent = t`${nomPays(r.pays)} seulement`;
+  $$("[data-monde]").forEach(b => b.setAttribute("aria-pressed", String((b.dataset.monde === "oui") === r.international)));
+  const vieilles = etat.cartes.filter(c => c.releve && !c.recente).length, manque = r.international || r.pays !== "France";
+  $("#r-zone").textContent = (r.international ? t("Un vendeur étranger n'est proposé que si le port depuis son pays est connu.") : t("Les offres des autres pays sont ignorées."))
+    + (vieilles ? " " + t`${pluriel(vieilles, t("carte"))} à relever de nouveau pour en tenir compte partout.` : "");
+  $("#r-ports").textContent = r.ports.date ? t`Livraison : ${nomPays(r.pays)}. Tarifs chargés pour ${r.ports.pays} pays, le ${r.ports.date}.`
+    : manque ? t("Pas encore chargés : sans eux, les vendeurs concernés ne sont pas proposés.") : t("Pas encore chargés. Ils ne servent que pour acheter à l'étranger.");
+}
+const regler = tenter(async c => {
+  try { etat.reglages = await api("reglages", c); await chargerEtat(); dire(t("Réglages enregistrés.")); } finally { dessinerReglages(); }
+});
+$("#r-pseudo").onchange = e => regler({pseudo: e.target.value});
+$("#r-pays").onchange = e => { paysPort = null; regler({pays: e.target.value}); };
+$$("[data-monde]").forEach(b => b.onclick = () => regler({international: b.dataset.monde === "oui"}));
+$("#r-charger").onclick = tenter(async () => { await chargerTarifs($("#r-charger"), $("#r-info")); dessinerReglages(); });
 $("#ajouter-frais").onclick = () => $("#table-frais").append(ligneFrais({envoi: "", cartes: 1, suivi: "non", timbre: "0,00", emballage: "0,30"}));
 $("#enregistrer-frais").onclick = tenter(async () => {
   dessinerFrais(await api("frais", {frais: $$("#table-frais tr").map(tr => Object.fromEntries(
@@ -1967,7 +2075,7 @@ $("#quitter").onclick = tenter(async () => {
 (async () => {
   aller(location.hash.slice(1) || "colis");
   await tenter(chargerEtat)();
-  if (!etat.cartes.length && !location.hash.slice(1).match(/ventes|vendeurs|frais/)) aller("releve");
+  if (!etat.cartes.length && !location.hash.slice(1).match(/ventes|vendeurs|frais|reglages/)) aller("releve");
   suivre();
 })();
 </script>

@@ -39,6 +39,8 @@ def _charger(nom, fichier):
 scrap = _charger("ventes_scrap", "1_scrap_listings.py")
 _optimiseur = None
 
+import pays as lieux
+
 DOSSIER = RACINE / "Panier"
 STOCK, MARCHE = DOSSIER / "ventes_stock.json", DOSSIER / "ventes_marche.json"
 REGLAGES, JOURNAL = DOSSIER / "ventes_reglages.json", DOSSIER / "ventes_journal.csv"
@@ -60,7 +62,7 @@ DEPART = {
     "rang": 1,                 # place visée : 1 = le moins cher
     "ecart": 0.01,             # combien sous le concurrent visé ; 0 = au même prix
     "meilleurs": True,         # un meilleur état moins cher est aussi un concurrent
-    "pays": "",                # "" = tous les pays, "France" = seulement la France
+    "pays": "",                # "" = tous les pays ; sinon, seulement le mien (« France », la valeur d'origine)
     "isole": 40,               # un prix seul, plus bas que le suivant de ce %, est ignoré ; 0 = jamais
     "seuil": 0.05,             # ne pas bouger pour moins que ça
     "sens": "",                # "baisse", "hausse" ou les deux
@@ -114,7 +116,7 @@ def enregistrer_reglages(recus):
         elif k in ("etats", "langues", "extensions", "raretes", "ignores"):
             r[k] = [str(x)[:100] for x in v]
         elif k == "pays":
-            r[k] = "France" if v == "France" else ""
+            r[k] = "France" if v else ""
         elif k == "sens":
             r[k] = v if v in ("baisse", "hausse") else ""
         elif k == "reverses":
@@ -398,11 +400,11 @@ def defauts(commentaire):
 
 def comparables(o, offres, r, compte):
     """Offres des autres pour la même carte, comparables à la mienne, tous états confondus, triées par prix."""
-    ignores = {v.lower() for v in r["ignores"]} | {compte.lower()}
+    ignores, chez_moi = {v.lower() for v in r["ignores"]} | {compte.lower()}, lieux.lire()["pays"]
     return sorted((x for x in offres if not x["moi"] and x["vendeur"].lower() not in ignores and x["reverse"] == o["reverse"]
                    and x["langue"] in (o["langue"], "?") and x["etat"] in scrap.ETATS and not x["special"]
                    and bool(GRADEE.search(x["commentaire"])) == o["gradee"]
-                   and (not r["pays"] or x["pays"] == r["pays"]) and not defauts(x["commentaire"])), key=lambda x: x["prix"])
+                   and (not r["pays"] or x["pays"] == chez_moi) and not defauts(x["commentaire"])), key=lambda x: x["prix"])
 
 
 def rivaux(o, comparees, r):

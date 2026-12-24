@@ -34,7 +34,7 @@ Depuis le cockpit, le relevé peut continuer en arrière-plan : la connexion, le
 carte se lisent au premier plan, puis une fenêtre à part, rangée au bord de l'écran, relève les suivantes sans
 clavier ni souris. Une notification Windows prévient s'il faut revenir (page bloquée, Ctrl+S nécessaire).
 Avec --manuel, c'est toi qui cliques sur « afficher plus », puis fais Ctrl+S et Entrée sur chaque page.
-Seules les offres des vendeurs situés en France sont gardées : le port est trop cher ailleurs.
+Seules les offres des vendeurs de ton pays sont gardées, sauf si tu acceptes l'international (Réglages du cockpit).
 Le CSV contient les cartes de toutes tes listes ; une carte présente dans plusieurs n'est relevée qu'une
 fois. Si tu t'arrêtes, relance : les cartes relevées depuis moins de 24 h ne sont pas redemandées (sauf
 --tout).
@@ -69,6 +69,8 @@ from urllib.parse import parse_qsl, unquote
 
 from bs4 import BeautifulSoup
 
+import pays as lieux
+
 DOSSIER = Path(__file__).resolve().parent / "Panier"
 LISTINGS = DOSSIER / "listings.csv"
 FRAIS_CSV = DOSSIER / "frais_port.csv"
@@ -78,7 +80,7 @@ DERNIERE_SOURCE = DOSSIER / "derniere_source.txt"
 HISTORIQUE = DOSSIER / "historique.db"            # durée de vie de chaque offre, relevé après relevé
 LISTES = DOSSIER / "listes.json"                  # les listes suivies et leurs cartes
 COLONNES = ["Carte", "Quantité voulue", "Vendeur", "Etat", "Langue", "Reverse", "Prix", "Stock",
-            "Conforme", "Suivi seul", "Ventes", "Commentaire", "Coupé", "Relevé le", "Lien"]
+            "Conforme", "Suivi seul", "Ventes", "Commentaire", "Coupé", "Relevé le", "Lien", "Pays", "Zone"]
 FORMAT_DATE = "%d/%m/%Y %H:%M"
 
 ATTENTE_CONNEXION = 30         # secondes laissées pour se connecter après l'ouverture de la première page
@@ -113,7 +115,7 @@ LANGUES = {   # libellé -> (nom affiché, code dans l'URL Cardmarket)
     "spanish": ("Espagnol", 4), "espagnol": ("Espagnol", 4),
     "italian": ("Italien", 5), "italien": ("Italien", 5),
 }
-PAYS_FRANCE = 12               # code du filtre sellerCountry de Cardmarket
+PAYS_FRANCE = 12               # dans l'identifiant des cartes ; le filtre ouvert vient de lieux.adresse()
 
 
 @dataclass
@@ -271,7 +273,7 @@ def analyser_jetons(jetons, s, partout=False):
     partout : garde tous les pays, et ajoute à chaque ligne « Pays », « Moi » (mon offre) et « Special » (signée, altérée...).
     """
     jetons = sans_icones(jetons)
-    lignes, ecartees, tous, maintenant = [], Counter(), [], datetime.now().strftime(FORMAT_DATE)
+    lignes, ecartees, tous, maintenant, moi_r = [], Counter(), [], datetime.now().strftime(FORMAT_DATE), lieux.lire()
     pays_i = [i for i, (texte, *_) in enumerate(jetons) if re.match(r"item location\s*:", texte, re.I)]
     # le pays est suivi du lien du vendeur ; l'offre va jusqu'au pays suivant
     debuts = [i for n, i in enumerate(pays_i)
@@ -320,15 +322,16 @@ def analyser_jetons(jetons, s, partout=False):
         pays = bloc[0][0].split(":", 1)[1].strip()
         if not prix:
             ecartees["sans prix lisible"] += 1
-        elif pays.lower() != "france" and not partout:
-            ecartees["hors France"] += 1
+        elif not partout and not lieux.accepte(pays, moi_r):
+            ecartees["d'un autre pays"] += 1
         elif inachetable:
-            ecartees["non vendue(s) en France"] += 1
+            ecartees["non vendue(s) chez toi"] += 1
         else:
             lignes.append(ligne_offre(s, vendeur, prix, etat, langue, reverse, suivi, ventes, stock or "1", maintenant,
                                       " ".join(textes) or " ".join(dict.fromkeys(infobulles))))
+            lignes[-1]["Pays"] = pays
             if partout:
-                lignes[-1].update(Pays=pays, Moi=moi, Special=special)
+                lignes[-1].update(Moi=moi, Special=special)
     return lignes, ecartees, tous
 
 
@@ -387,7 +390,9 @@ def analyser_wants(jetons):
 
 
 def prix_lettre():
-    """Prix d'une lettre suivie d'une carte, d'après la grille de port."""
+    """Prix d'une lettre suivie d'une carte envoyée depuis mon pays, d'après la grille de port."""
+    if lieux.lire()["pays"] != lieux.FRANCE:
+        return lieux.lettre_suivie(lieux.lire()["pays"]) or LETTRE_DEFAUT
     try:
         prix = [prix_en_nombre(x["Affranchissement"]) + prix_en_nombre(x["Emballage"])
                 for x in csv.DictReader(lire_texte(FRAIS_CSV), delimiter=";") if x["Suivi"].strip().lower() == "oui"]
@@ -400,15 +405,23 @@ def assez_lu(lignes, tous, s, lettre):
     """
     Les offres suivantes sont-elles inutiles ? Oui si la dernière affichée dépasse de plus d'une lettre
     le prix auquel on peut déjà avoir la quantité voulue. Ne vaut que si la page est triée par prix.
+    Une offre étrangère compte avec la lettre de son pays : la moins chère de la page n'est pas toujours la moins chère livrée.
     """
     if not tous or None in tous or tous != sorted(tous):
         return False
-    reste = s.quantite
+    chez_moi, lettres, livrees = lieux.lire()["pays"], {}, []
     for x in lignes:
         if x["Conforme"] == "oui":
-            reste -= int(x["Stock"])
-            if reste <= 0:
-                return tous[-1] > prix_en_nombre(x["Prix"]) + lettre
+            p = x.get("Pays") or chez_moi
+            if p not in lettres:
+                lettres[p] = lettre if p == chez_moi else lieux.lettre_suivie(p)
+            if lettres[p] is not None:         # sans tarif, l'offre ne sera pas proposée
+                livrees.append((prix_en_nombre(x["Prix"]) + lettres[p], int(x["Stock"])))
+    reste = s.quantite
+    for cout, stock in sorted(livrees):
+        reste -= stock
+        if reste <= 0:
+            return tous[-1] > cout
     return False
 
 
@@ -433,8 +446,8 @@ def differences(directes, enregistrees):
 
 
 def lire_offres(html, s):
-    """Renvoie (une ligne de CSV par offre française, conforme ou non ; nb d'offres écartées par motif)."""
-    lignes, ecartees, maintenant = [], Counter(), datetime.now().strftime(FORMAT_DATE)
+    """Renvoie (une ligne de CSV par offre d'un pays accepté, conforme ou non ; nb d'offres écartées par motif)."""
+    lignes, ecartees, maintenant, moi_r = [], Counter(), datetime.now().strftime(FORMAT_DATE), lieux.lire()
     deja = set()
 
     def illisible(motif):
@@ -475,11 +488,11 @@ def lire_offres(html, s):
         if not pays:
             illisible("sans pays lisible")
             continue
-        if pays.lower() != "france":
-            ecartees["hors France"] += 1
+        if not lieux.accepte(pays, moi_r):
+            ecartees["d'un autre pays"] += 1
             continue
         if inachetable:
-            ecartees["non vendue(s) en France"] += 1
+            ecartees["non vendue(s) chez toi"] += 1
             continue
         stock_el = art.select_one(".item-count")
         mot = art.select_one(".product-comments .text-truncate")
@@ -488,6 +501,7 @@ def lire_offres(html, s):
         lignes.append(ligne_offre(s, a.get_text(strip=True), prix, etat, langue, reverse, suivi, ventes,
                                   m.group(0) if m else "1", maintenant,
                                   mot.get_text(" ", strip=True) if mot else bulle["aria-label"] if bulle else ""))
+        lignes[-1]["Pays"] = pays
     return lignes or [{**ligne_vide(s), "Relevé le": maintenant}], ecartees
 
 
@@ -797,7 +811,7 @@ def est_coupee(lignes):
 
 def a_jour(lignes, entiere):
     """Inutile de relever de nouveau cette carte ? entiere : toutes ses offres sont demandées."""
-    return est_recente(lignes) and not (entiere and est_coupee(lignes))
+    return est_recente(lignes) and lieux.zone_lue(lignes) and not (entiere and est_coupee(lignes))
 
 
 # ---------------------------------------------------------------- Ctrl+S automatique (Windows)
@@ -1563,7 +1577,7 @@ class Fond:
         """
         if s is not self.carte:
             self.reprises = 0
-        self.carte, self.relais.cible = s, s.url
+        self.carte, self.relais.cible = s, lieux.adresse(s.url)
         self.a.nouvelle_page()
         self.a.fiche = None
         debut = self.vu = time.monotonic()
@@ -1650,7 +1664,7 @@ def attendre_fiche(automate, lot, pause):
             adresse = unquote(fiche[0])
             memes = [s for s in lot if s.chemin in adresse]
             if memes and not deconnecte(fiche[2]):
-                return next((s for s in memes if unquote(s.url) == adresse), memes[0])
+                return next((s for s in memes if unquote(lieux.adresse(s.url)) == adresse), memes[0])
             automate._signaler_absence()
         illisible = (illisible or maintenant) if automate.page and not fiche else None
         if illisible and maintenant - illisible > 15:
@@ -1660,7 +1674,7 @@ def attendre_fiche(automate, lot, pause):
             cockpit = (cockpit or maintenant) if automate.sys.sur_cockpit() else None
             if cockpit and maintenant - cockpit > 6:
                 cockpit = "rouvert"
-                webbrowser.open_new_tab(lot[0].url)
+                webbrowser.open_new_tab(lieux.adresse(lot[0].url))
         pause()
 
 
@@ -1809,7 +1823,7 @@ def remplir_panier(articles, automate, arret, connexion, suivi):
             pages.setdefault(a.url, []).append(a)
         for lot in pages.values():
             pause()
-            webbrowser.open_new_tab(lot[0].url)
+            webbrowser.open_new_tab(lieux.adresse(lot[0].url))
             lisible = attendre_fiche(automate, lot[:1], pause)
             time.sleep(PAGE_PRETE)
             for a in lot:
@@ -1906,13 +1920,14 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
         """Met les offres d'une carte dans le CSV."""
         lignes = lignes or [{**ligne_vide(cible), "Relevé le": datetime.now().strftime(FORMAT_DATE)}]
         coupee = coupees.get(cible.url, not complet)
-        listings[cible.url] = [{**x, "Coupé": "oui" if coupee else "non"} for x in lignes]
+        listings[cible.url] = [{**x, "Coupé": "oui" if coupee else "non", "Zone": lieux.zone()} for x in lignes]
         ecrire_listings(listings)
         noter_historique({cible.url: listings[cible.url]})
         faites.add(cible.url)
         offres = [x for x in lignes if x["Vendeur"]]
         bonnes = sum(x["Conforme"] == "oui" for x in offres)
-        print(f"  {cible.nom} : {len(offres)} offres en France, dont {bonnes} conformes"
+        ou = "tous pays" if lieux.zone() == lieux.MONDE else lieux.PAYS[lieux.zone()][1]
+        print(f"  {cible.nom} : {len(offres)} offres ({ou}), dont {bonnes} conformes"
               + "".join(f", {n} {motif} écartée(s)" for motif, n in ecartees.items()))
         if not complet:
             partielles.append(cible.nom)
@@ -1926,7 +1941,7 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
     def verifier_lecture(s):
         """Lit une carte des deux façons. Vrai si la lecture directe donne exactement la même chose."""
         automate.nouvelle_page()
-        webbrowser.open_new_tab(s.url)
+        webbrowser.open_new_tab(lieux.adresse(s.url))
         directe = derouler(s) if affichee([s]) else None
         affichage[s.url] = bool(directe and directe[2])
         automate.aveugle = directe is None
@@ -1948,7 +1963,7 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
         while restantes and echecs < ECHECS_MAX:
             lot, restantes = restantes[:PRECHARGE], restantes[PRECHARGE:]
             for s in lot:
-                webbrowser.open_new_tab(s.url)
+                webbrowser.open_new_tab(lieux.adresse(s.url))
             echecs += 1                        # remis à zéro si tout le lot est lu
             while lot:
                 s = affichee(lot)
@@ -2187,7 +2202,7 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
         ecrire_listings(listings)
         print(f"{len(souhaits)} cartes, {len(a_faire)} à relever.")
         if a_faire and attente and not wants:
-            webbrowser.open_new_tab(a_faire[0].url)
+            webbrowser.open_new_tab(lieux.adresse(a_faire[0].url))
             print(f"Connecte-toi si besoin : la suite démarre dans {attente} s.")
             attendre(lambda: a_faire[0].url in faites, attente, a_faire[0])
         if a_faire:
@@ -2230,7 +2245,7 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
             if s.url in faites:
                 continue
             print(f"[{len(faites) + 1 if automate else n}/{len(a_faire)}] {s.nom}")
-            obtenir(s.url, lambda: s.url in faites, s)
+            obtenir(lieux.adresse(s.url), lambda: s.url in faites, s)
             if s.url in faites:
                 echecs = 0
                 continue

@@ -26,7 +26,8 @@ It scans the offers for your Wants lists, works out the cheapest basket with shi
 **To set up**
 
 - **Lists and scan**: your Wants lists and the reading of offers, in the background after the first card.
-- **Sellers and shipping**: new sellers and the table of shipping costs.
+- **Sellers and shipping**: new sellers and shipping costs, country by country.
+- **Settings**: your username, your country, and whether you accept sellers from abroad.
 
 The interface is available in English and French. Switch at the bottom of the menu.
 
@@ -47,6 +48,17 @@ python -m pip install -r requirements.txt
 ```
 
 Then double-click `Cardmarket.bat`. Without Git, use the **Code** button, then **Download ZIP**.
+
+## Personal settings
+
+Open **Settings** before your first scan.
+
+- **My username**: your own offers are never suggested to buy.
+- **My country**: France by default. It is used to filter sellers and to work out shipping.
+- **Accepted sellers**: your country only, or all countries.
+- **Load the official rates**: reads the shipping costs to your country from [Cardmarket's help page](https://help.cardmarket.com/en/ShippingCosts), for about thirty countries. You need this to buy abroad, or if you are not in France.
+
+You can correct each table in **Sellers and shipping**. After switching to all countries, run a new scan: foreign offers were not kept before.
 
 ## Your first purchase
 
@@ -83,7 +95,7 @@ This module is recent: start with inexpensive cards.
 
 The `Panier` folder is created on first launch. It holds your lists, the offers, the sellers, the history and your settings. Git ignores it: it stays on your PC. The program never asks for your password, you sign in to the site yourself.
 
-To never see a seller, or your own account, write the username in `Panier/vendeurs_exclus.txt`, one per line.
+To never see a seller, write the username in `Panier/vendeurs_exclus.txt`, one per line.
 
 ## Troubleshooting
 
@@ -108,6 +120,7 @@ The code and its comments are in French. `anglais.json` holds the English texts.
 | `anglais.json` | English translation |
 | `1_scrap_listings.py` | Scans offers and fills the Cardmarket cart |
 | `2_optimiser_panier.py` | Works out baskets, parcels and deals |
+| `pays.py` | Personal settings, countries and shipping costs |
 | `3_ventes.py` | Reads your offers, suggests prices and changes them on the site |
 
 ---
