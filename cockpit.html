@@ -61,7 +61,9 @@ progress{width:100%;height:.7rem;accent-color:var(--accent)}
 .actives label{display:flex;gap:.5rem;align-items:center}
 tr.ajout td{background:var(--pale)}
 .affaires{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:1rem;align-items:start}
-main:has(#vue-affaires:not([hidden])){max-width:1600px}
+main:has(#vue-affaires:not([hidden])),main:has(#vue-ventes:not([hidden])){max-width:1600px}
+#zone-ventes td{padding:.4rem}#zone-ventes td.nom{min-width:11rem}#zone-ventes input[type=number]{width:5.5rem;text-align:right;padding:.2rem .4rem}
+#zone-ventes .baisse{color:var(--erreur)}#zone-ventes .hausse{color:var(--accent)}
 #zone-affaires .puce{white-space:nowrap}.choix .reglage{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.3rem 0 0 1.6rem}
 .raison,.autres{min-width:9.5rem}#zone-affaires td.nom{min-width:9.5rem}#zone-affaires td,#zone-affaires th{padding:.4rem}
 .affaires .cote{position:sticky;top:4.5rem;max-height:calc(100vh - 5.5rem);overflow:auto}
@@ -92,6 +94,7 @@ select.corriger{max-width:8.5rem;padding:.2rem .4rem}
     <button data-vue="nouveautes">Nouveautés</button>
     <button data-vue="affaires">Bonnes affaires</button>
     <button data-vue="releve">Listes et relevé</button>
+    <button data-vue="ventes">Mes ventes</button>
     <button data-vue="vendeurs">Vendeurs</button>
     <button data-vue="frais">Frais de port</button>
   </nav>
@@ -267,6 +270,61 @@ select.corriger{max-width:8.5rem;padding:.2rem .4rem}
   </div>
 </section>
 
+<section id="vue-ventes" hidden>
+  <div class="bloc">
+    <div class="rang"><h2 style="margin:0">Mes ventes</h2><span id="s-info" class="doux petit" role="status"></span></div>
+    <p class="doux">Compare tes offres au marché, puis modifie les prix sur Cardmarket. Rien ne change sur le site tant que tu ne le demandes pas.</p>
+    <div class="rang" style="margin:.7rem 0 0">
+      <button class="fort" data-ventes="maj">Mettre à jour</button>
+      <button data-ventes="stock">Relire seulement mes offres</button>
+      <button data-ventes="tout">Tout refaire</button>
+      <button data-ventes="auto" id="s-auto">Tout faire, prix compris</button>
+      <span id="s-duree" class="doux petit"></span>
+    </div>
+    <div id="s-manques" class="petit erreur" role="alert"></div>
+  </div>
+  <form id="s-reglages" class="bloc" onsubmit="return false">
+    <h2>Cartes à aligner</h2>
+    <div class="rang">
+      <label>Prix actuel de <input type="number" id="s-prix_min" min="0" step="0.05" placeholder="0" style="width:5rem"> à <input type="number" id="s-prix_max" min="0" step="1" placeholder="∞" style="width:5rem"> €</label>
+      <details class="multi" id="s-extensions"><summary></summary><div></div></details>
+      <details class="multi" id="s-etats"><summary></summary><div></div></details>
+      <details class="multi" id="s-langues"><summary></summary><div></div></details>
+      <details class="multi" id="s-raretes"><summary></summary><div></div></details>
+      <label>Reverse <select id="s-reverses"><option value="">comprises</option><option value="sans">exclues</option><option value="seules">seulement</option></select></label>
+      <label title="Repérées au commentaire : PCA, PSA, CGC… Elles sont alors comparées aux autres cartes gradées de la page, quelle que soit la note"><input type="checkbox" id="s-gradees"> Aligner aussi les cartes gradées</label>
+    </div>
+    <h2 style="margin-top:1rem">Prix visé</h2>
+    <div class="rang">
+      <label>Être le <input type="number" id="s-rang" min="1" max="20" style="width:4rem"> <sup>e</sup> moins cher</label>
+      <label>en passant <input type="number" id="s-ecart" min="0" step="0.01" style="width:5rem"> € sous lui</label>
+      <label>Concurrents <select id="s-pays"><option value="">de tous les pays</option><option value="France">en France seulement</option></select></label>
+      <label title="Une NM à 2 € empêche de vendre une LP à 2,50 €"><input type="checkbox" id="s-meilleurs"> Compter aussi les meilleurs états</label>
+      <label title="Un exemplaire bradé sera vite vendu : inutile de descendre à son niveau. 0 pour toujours suivre le moins cher">Ignorer un prix isolé, <input type="number" id="s-isole" min="0" max="95" step="5" style="width:4.5rem"> % sous le suivant</label>
+    </div>
+    <h2 style="margin-top:1rem">Garde-fous</h2>
+    <div class="rang">
+      <label>Changer <select id="s-sens"><option value="">à la baisse et à la hausse</option><option value="baisse">à la baisse seulement</option><option value="hausse">à la hausse seulement</option></select></label>
+      <label>Ne pas bouger pour moins de <input type="number" id="s-seuil" min="0" step="0.01" style="width:5rem"> €</label>
+      <label>Jamais sous <input type="number" id="s-plancher" min="0.02" step="0.01" style="width:5rem"> €</label>
+      <label>À vérifier si la baisse dépasse <input type="number" id="s-baisse_max" min="0" max="100" step="5" style="width:4.5rem"> %</label>
+      <label>ou la hausse <input type="number" id="s-hausse_max" min="0" step="5" style="width:4.5rem"> % (et 0,50 €)</label>
+      <button type="button" class="lien" id="s-depart">Revenir aux réglages de départ</button>
+    </div>
+    <div id="s-exclus" class="petit" style="margin-top:.7rem"></div>
+  </form>
+  <div class="bloc" id="s-tableau" hidden>
+    <div class="rang" style="margin-bottom:.6rem">
+      <span class="rang onglets" id="s-onglets"></span>
+      <label>Trier par <select id="s-tri"><option value="ecart">écart en €</option><option value="pct">écart en %</option><option value="prix">prix</option><option value="nom">nom</option></select></label>
+      <input type="search" id="s-texte" placeholder="Carte ou extension" aria-label="Filtrer par carte ou extension">
+    </div>
+    <div class="rang" id="s-actions" style="margin-bottom:.6rem"></div>
+    <div id="zone-ventes" aria-live="polite"></div>
+  </div>
+  <div id="s-journal"></div>
+</section>
+
 <section id="vue-vendeurs" hidden>
   <div class="bloc">
     <h2>Vendeurs du dernier relevé</h2>
@@ -349,7 +407,7 @@ let ignorees = new Set(lire("sans-releve", []));   // listes décochées dans le
 let ajouts = new Map();                            // carte complémentaire cochée -> vendeur
 
 /* ---------- navigation */
-const vues = {panier: null, colis: () => montrerColis(), nouveautes: () => montrerNouveautes(), affaires: () => montrerAffaires(), releve: null, vendeurs: () => chargerVendeurs(), frais: () => chargerFrais()};
+const vues = {panier: null, colis: () => montrerColis(), nouveautes: () => montrerNouveautes(), affaires: () => montrerAffaires(), releve: null, ventes: () => chargerVentes(), vendeurs: () => chargerVendeurs(), frais: () => chargerFrais()};
 function aller(vue) {
   if (!(vue in vues)) vue = "panier";
   for (const v in vues) $("#vue-" + v).hidden = v !== vue;
@@ -668,10 +726,12 @@ $$("[data-parcourir]").forEach(b => b.onclick = tenter(async () => {
   } finally { b.disabled = false; }
 }));
 
+const TITRES = {ventes: ["Lecture de tes ventes", "Ventes à jour", "Lecture des ventes incomplète : regarde les lignes marquées d'un « ! »"],
+  prix: ["Modification des prix", "Prix modifiés", "Certains prix n'ont pas été modifiés : regarde les lignes marquées d'un « ! »"]};
 let lues = 0, enCours = false, sonde, travail = null;       // travail : dernier état reçu du relevé ou de l'ajout
 function montrerSuivi() {
   const vue = Object.keys(vues).find(v => !$("#vue-" + v).hidden);
-  $("#suivi-releve").hidden = !travail || !travail.n && !travail.en_cours || !(travail.genre === "panier" ? ["panier", "colis", "affaires"] : ["releve"]).includes(vue);
+  $("#suivi-releve").hidden = !travail || !travail.n && !travail.en_cours || !({panier: ["panier", "colis", "affaires"], ventes: ["ventes"], prix: ["ventes"]}[travail.genre] || ["releve"]).includes(vue);
 }
 /* Coche les cartes que le site a confirmées, une seule fois : tu peux ensuite les décocher. */
 function noterAjouts(r) {
@@ -727,15 +787,17 @@ async function suivre() {
     $("#connexion").hidden = !r.connexion;
     $("#blocage").hidden = !r.blocage; $("#reprendre").hidden = !r.reprendre;
     if ($("#blocage-texte").textContent !== r.blocage) $("#blocage-texte").textContent = r.blocage;
-    $("#titre-releve").textContent = r.connexion ? "En attente de ta connexion" : r.arret ? "Arrêt demandé…" : r.genre === "panier" ? (r.en_cours ? "Ajout au panier Cardmarket" : r.reussi ? "Toutes les cartes sont dans ton panier Cardmarket" : "Ajout au panier incomplet : regarde les lignes marquées d'un « ! »")
+    $("#titre-releve").textContent = r.connexion ? "En attente de ta connexion" : r.arret ? "Arrêt demandé…" : TITRES[r.genre] ? TITRES[r.genre][r.en_cours ? 0 : r.reussi ? 1 : 2] : r.genre === "panier" ? (r.en_cours ? "Ajout au panier Cardmarket" : r.reussi ? "Toutes les cartes sont dans ton panier Cardmarket" : "Ajout au panier incomplet : regarde les lignes marquées d'un « ! »")
       : r.en_cours ? "Relevé en cours" : r.reussi ? "Relevé terminé" : "Relevé incomplet";
     boutonsLancer.forEach(x => x.disabled = r.en_cours); $("#stop").hidden = !r.en_cours; $("#stop").disabled = r.arret;
     $("#voyant").className = "petit doux";
-    $("#voyant").textContent = r.en_cours ? `${r.genre === "panier" ? "Ajout au panier" : "Relevé"} en cours${r.total ? ` : ${r.fait}/${r.total}` : ""}` : "";
+    $("#voyant").textContent = r.en_cours ? `${{panier: "Ajout au panier", ventes: "Lecture des ventes", prix: "Modification des prix"}[r.genre] || "Relevé"} en cours${r.total ? ` : ${r.fait}/${r.total}` : ""}` : "";
     const fini = enCours && !r.en_cours;
     enCours = r.en_cours;
     if (fini && r.genre === "panier") dire(r.reussi ? "Toutes les cartes sont dans ton panier Cardmarket." : "Certaines cartes n'ont pas été ajoutées : regarde le journal.");
+    else if (fini && TITRES[r.genre]) { dire(TITRES[r.genre][r.reussi ? 1 : 2] + "."); if (ventes) await chargerVentes(); }
     else if (fini) { dire(r.reussi ? "Relevé terminé." : "Relevé arrêté ou incomplet : regarde le journal."); resColis = null; await chargerEtat(); }
+    if (change && ventes) dessinerVentes();
     if (change) { dessinerResultat(); if (resColis) dessinerColis(); if (marche) dessinerPanierAffaires(); }
   } catch (e) { /* le voyant l'indique déjà */ }
   sonde = setTimeout(suivre, enCours ? 1500 : 20000);
@@ -1463,6 +1525,121 @@ function dessinerPanierAffaires() {
 for (const k of ["tri", "reverses"]) $("#a-" + k).onchange = e => { filtresA[k] = e.target.value; filtrerAffaires(); };
 $("#a-texte").oninput = () => { combien = 50; dessinerAffaires(); };
 
+/* ---------- mes ventes */
+let ventes = null, ongletS = "proposes", triS = "ecart", texteS = "", combienS = 100;
+let choixS = new Map();                            // n° d'offre -> {coche, prix} : ce que tu as changé à la main
+const NOMBRES_S = ["prix_min", "prix_max", "rang", "ecart", "isole", "seuil", "plancher", "baisse_max", "hausse_max"];
+const LISTES_S = {extensions: ["Extension", "toutes", "extension"], etats: ["État", "tous", "etat"], langues: ["Langue", "toutes", "langue"], raretes: ["Rareté", "toutes", "rarete"]};
+const AVIS_S = {baisser: ["À baisser", "avis non"], monter: ["À monter", "avis oui"], verifier: ["À vérifier", "attention"], ok: ["Bien placée", ""], seul: ["Seule en vente", ""], inconnu: ["Pas encore comparée", ""], hors: ["Laissée de côté", ""]};
+const ONGLETS_S = {proposes: ["À modifier", ["baisser", "monter"]], verifier: ["À vérifier", ["verifier"]], ok: ["Bien placées", ["ok"]], seul: ["Sans comparaison", ["seul", "inconnu"]], hors: ["Laissées de côté", ["hors"]]};
+async function chargerVentes() { recevoirVentes(await api("ventes")); }
+function recevoirVentes(v) {
+  if (!ventes || ventes.date !== v.date) choixS.clear();
+  ventes = v; remplirS(); dessinerVentes();
+}
+const reglerVentes = tenter(async r => recevoirVentes(await api("ventes/reglages", r)));
+function remplirS() {
+  const r = ventes.reglages;
+  for (const k of NOMBRES_S) if (document.activeElement !== $("#s-" + k)) $("#s-" + k).value = r[k] || (k.startsWith("prix_") ? "" : 0);
+  for (const k of ["pays", "sens", "reverses"]) $("#s-" + k).value = r[k];
+  for (const k of ["meilleurs", "gradees"]) $("#s-" + k).checked = r[k];
+  for (const [k, [nom, tous, champ]] of Object.entries(LISTES_S)) {
+    const compte = new Map(); for (const o of ventes.offres) if (o[champ]) compte.set(o[champ], (compte.get(o[champ]) || 0) + 1);
+    const cles = k === "etats" ? ETATS_CARTE.filter(e => compte.has(e)) : [...compte.keys()].sort((a, b) => a.localeCompare(b));
+    const choisis = r[k];
+    $(`#s-${k} summary`).textContent = `${nom} : ${choisis.length ? choisis.length > 2 ? choisis.length + " choisies" : choisis.join(", ") : tous}`;
+    $(`#s-${k}`).classList.toggle("filtre", choisis.length > 0);
+    $(`#s-${k} div`).replaceChildren(choisis.length ? h("button", {type: "button", className: "lien", onclick: () => reglerVentes({[k]: []})}, "Tout remettre") : "",
+      ...cles.map(c => h("label", {}, h("input", {type: "checkbox", checked: choisis.includes(c), onchange: e => reglerVentes({[k]: e.target.checked ? [...choisis, c] : choisis.filter(x => x !== c)})}), ` ${c} `, h("span", {className: "doux petit"}, String(compte.get(c))))));
+  }
+  const exclus = Object.entries(r.exclus);
+  $("#s-exclus").replaceChildren(exclus.length ? h("details", {}, h("summary", {}, `Cartes exclues à la main (${exclus.length})`), h("div", {className: "rang", style: "margin-top:.4rem"},
+    exclus.map(([cle, nom]) => h("button", {type: "button", title: "Aligner de nouveau cette carte", onclick: () => { const e = {...r.exclus}; delete e[cle]; reglerVentes({exclus: e}); }}, nom + " ✕")))) : "");
+}
+for (const k of NOMBRES_S) $("#s-" + k).onchange = e => reglerVentes({[k]: parseFloat(e.target.value) || 0});
+for (const k of ["pays", "sens", "reverses"]) $("#s-" + k).onchange = e => reglerVentes({[k]: e.target.value});
+for (const k of ["meilleurs", "gradees"]) $("#s-" + k).onchange = e => reglerVentes({[k]: e.target.checked});
+$("#s-depart").onclick = () => { const {exclus, planchers, ...d} = ventes.depart; reglerVentes(d); };
+const prixS = o => choixS.get(o.n)?.prix ?? o.cible;
+const cocheeS = o => o.cible !== null || choixS.get(o.n)?.prix ? choixS.get(o.n)?.coche ?? ["baisser", "monter"].includes(o.avis) : false;
+const retenuesS = () => ventes.offres.filter(o => cocheeS(o) && prixS(o) && Math.abs(prixS(o) - o.prix) > 0.004);
+const choisirS = (o, c) => choixS.set(o.n, {...choixS.get(o.n), ...c});
+async function lancerVentes(corps) {
+  await api("ventes/lancer", {delai: lancement.delai, fond: lancement.fond, ...corps});
+  lues = 0; $("#journal").textContent = ""; enCours = true; dessinerVentes(); await suivre(); scrollTo(0, 0);
+}
+const ETAPES_S = {maj: {etapes: ["stock", "marche"]}, stock: {etapes: ["stock"]}, tout: {etapes: ["stock", "marche"], tout: true}, auto: {etapes: ["stock", "marche", "auto"]}};
+$$("[data-ventes]").forEach(b => b.onclick = tenter(async () => {
+  const quoi = b.dataset.ventes;
+  if (quoi === "auto" && !confirm("Le cockpit va relire tes offres et le marché, puis enregistrer sur Cardmarket tous les prix « À modifier », sans te les montrer avant. Les cartes « À vérifier » ne bougent pas. Continuer ?")) return;
+  await lancerVentes(ETAPES_S[quoi]);
+}));
+function dessinerActionsS() {
+  const l = retenuesS(), ecart = l.reduce((s, o) => s + (prixS(o) - o.prix) * o.quantite, 0);
+  const envoyer = essai => tenter(async () => {
+    if (!essai && !confirm(`Modifier ${l.length > 1 ? "ces " + l.length + " prix" : "ce prix"} sur Cardmarket ? La valeur de ton stock change de ${ecart > 0 ? "+" : ""}${euros(ecart)}.`)) return;
+    await lancerVentes({etapes: ["prix"], essai, date: ventes.date, changements: l.map(o => ({n: o.n, ancien: o.prix, nouveau: prixS(o)}))});
+  });
+  $("#s-actions").replaceChildren(
+    h("button", {className: "fort", disabled: enCours || !l.length, onclick: envoyer(false)}, l.length ? `Modifier ${pluriel(l.length, "prix").replace("prixs", "prix")} sur Cardmarket` : "Aucun prix coché"),
+    h("button", {disabled: enCours || !l.length, title: "Ouvre chaque offre et remplit le nouveau prix, sans enregistrer", onclick: envoyer(true)}, "Essai sans enregistrer"),
+    h("span", {className: "petit"}, l.length ? `${l.filter(o => prixS(o) < o.prix).length} en baisse, ${l.filter(o => prixS(o) > o.prix).length} en hausse, ${ecart > 0 ? "+" : ""}${euros(ecart)} sur la valeur du stock` : ""),
+    h("span", {className: "pousse rang petit"}, h("button", {className: "lien", onclick: () => { affichees().forEach(o => prixS(o) && choisirS(o, {coche: true})); dessinerVentes(); }}, "Tout cocher"),
+      h("button", {className: "lien", onclick: () => { affichees().forEach(o => choisirS(o, {coche: false})); dessinerVentes(); }}, "Tout décocher")));
+}
+function affichees() {
+  const ecart = o => o.cible === null ? 0 : Math.abs(o.cible - o.prix);
+  const tri = {ecart: (a, b) => ecart(b) - ecart(a) || b.prix - a.prix, pct: (a, b) => ecart(b) / b.prix - ecart(a) / a.prix, prix: (a, b) => b.prix - a.prix, nom: (a, b) => a.nom.localeCompare(b.nom)}[triS];
+  return ventes.offres.filter(o => ONGLETS_S[ongletS][1].includes(o.avis) && `${o.nom} ${o.extension}`.toLowerCase().includes(texteS)).sort(tri);
+}
+function dessinerVentes() {
+  const {offres} = ventes, liste = affichees(), somme = offres.reduce((s, o) => s + o.prix * o.quantite, 0);
+  const jour = d => d ? `${d.slice(8, 10)}/${d.slice(5, 7)} à ${d.slice(11)}` : "";
+  $("#s-info").textContent = offres.length ? `${pluriel(offres.length, "offre")}, ${euros(somme)}, lues le ${jour(ventes.date)}` : "";
+  $("#s-duree").textContent = offres.length ? `${ventes.a_relever} cartes à comparer (${ventes.a_relire} avec « Tout refaire »). Un prix de moins de 24 h n'est pas relu.` : "Lit d'abord toutes tes offres, puis la page de chaque carte à aligner.";
+  $$("[data-ventes]").forEach(b => b.disabled = enCours);
+  $("#s-auto").disabled = enCours || !ventes.eprouve; $("#s-auto").title = ventes.eprouve ? "Relit tout, puis enregistre les prix « À modifier »" : "Disponible après une première modification réussie depuis le tableau";
+  $("#s-manques").replaceChildren(ventes.manques.length ? h("p", {}, "Lecture de tes offres incomplète : ", ventes.manques.join(" ; "), ".") : "");
+  $("#s-tableau").hidden = !offres.length;
+  $("#s-onglets").replaceChildren(...Object.entries(ONGLETS_S).map(([k, [nom, avis]]) => h("button", {"aria-pressed": String(k === ongletS), onclick: () => { ongletS = k; combienS = 100; dessinerVentes(); }},
+    `${nom} (${offres.filter(o => avis.includes(o.avis)).length})`)));
+  dessinerActionsS();
+  const autres = o => [...o.rivaux.map(([e, p, v, pays], i) => h("span", {title: `${v}, ${pays}`}, i ? " · " : "", `${e} ${p.toFixed(2).replace(".", ",")}`)),
+    o.dessous?.length ? h("div", {className: "doux petit"}, "moins bon état : ", o.dessous.map(([e, p]) => `${e} ${p.toFixed(2).replace(".", ",")}`).join(" · ")) : ""];
+  $("#zone-ventes").replaceChildren(liste.length ? h("div", {className: "defile"}, h("table", {},
+    h("thead", {}, h("tr", {}, ["", "Carte", ">Mon prix", ">Place", "Les autres (€)", ">Nouveau prix", ">Écart", "Avis", ""].map(t => h("th", {className: t.startsWith(">") ? "n" : ""}, t.replace(">", ""))))),
+    h("tbody", {}, liste.slice(0, combienS).map(o => {
+      const prix = prixS(o), ecart = prix ? prix - o.prix : 0;
+      const caseEcart = h("td", {className: "n " + (ecart < 0 ? "baisse" : ecart > 0 ? "hausse" : "")}, ecart ? [`${ecart > 0 ? "+" : ""}${euros(ecart)}`, h("div", {className: "petit"}, `${ecart > 0 ? "+" : ""}${Math.round(ecart / o.prix * 100)} %`)] : "");
+      return h("tr", {}, h("td", {}, h("input", {type: "checkbox", checked: cocheeS(o), disabled: !prix, "aria-label": `Modifier ${o.nom}`, onchange: e => { choisirS(o, {coche: e.target.checked}); dessinerActionsS(); }})),
+        h("td", {className: "nom"}, lien(o.lien, o.nom), o.quantite > 1 ? ` × ${o.quantite}` : "", h("div", {className: "doux petit"}, `${o.extension} · ${o.langue}`), h("span", {className: "puce"}, o.etat), o.reverse ? h("span", {className: "puce"}, "Reverse") : "", o.gradee ? h("span", {className: "puce"}, "gradée") : ""),
+        h("td", {className: "n"}, euros(o.prix)), h("td", {className: "n"}, o.place ? `${o.place}${o.place > 1 ? "e" : "re"}` : "–"), h("td", {}, autres(o)),
+        h("td", {className: "n"}, h("input", {type: "number", min: o.scan ? 1 : 0.02, step: 0.01, value: prix ? prix.toFixed(2) : "", placeholder: "–", "aria-label": `Nouveau prix de ${o.nom}`, onchange: e => {
+          const p = parseFloat(e.target.value); choixS.set(o.n, p > 0 ? {prix: Math.round(p * 100) / 100, coche: true} : {coche: false}); dessinerVentes(); }})),
+        caseEcart, h("td", {}, h("span", {className: "puce " + AVIS_S[o.avis][1]}, AVIS_S[o.avis][0]), h("div", {className: "doux petit"}, o.raisons.join(" ; "))),
+        h("td", {}, menuVente(o)));
+    }))), liste.length > combienS ? h("button", {onclick: () => { combienS += 100; dessinerVentes(); }}, `Afficher la suite (${liste.length - combienS})`) : "") : h("p", {className: "doux"}, "Aucune carte ici."));
+  $("#s-journal").replaceChildren(ventes.journal.length ? h("details", {className: "bloc"}, h("summary", {}, "Dernières modifications"), h("div", {className: "defile"}, h("table", {}, h("tbody", {}, ventes.journal.map(j => h("tr", {},
+    h("td", {className: "petit"}, jour(j["Date"])), h("td", {}, `${j["Carte"]} ${j["Etat"]}${j["Reverse"] === "oui" ? " Reverse" : ""}`), h("td", {className: "n"}, `${j["Ancien prix"]} → ${j["Nouveau prix"]} €`),
+    h("td", {className: "petit" + (j["Résultat"] === "modifié" ? "" : " erreur")}, j["Résultat"]))))))) : "");
+}
+/* Exclure la carte des alignements, ou lui donner un prix minimum à elle. */
+function menuVente(o) {
+  const r = ventes.reglages, exclue = o.cle in r.exclus;
+  return h("select", {className: "petit corriger", "aria-label": `Réglages de ${o.nom}`, onchange: async e => {
+    const quoi = e.target.value; e.target.value = "";
+    if (quoi === "exclure") { choixS.delete(o.n); await reglerVentes({exclus: {...r.exclus, [o.cle]: `${o.nom} ${o.etat}${o.reverse ? " Reverse" : ""}`}}); }
+    if (quoi === "inclure") { const x = {...r.exclus}; delete x[o.cle]; await reglerVentes({exclus: x}); }
+    if (quoi === "plancher" || quoi === "sans") {
+      const saisi = quoi === "sans" ? "0" : prompt(`Ne jamais descendre ${o.nom} sous combien d'euros ?`, String(o.plancher || o.prix).replace(".", ","));
+      if (saisi === null) return;
+      const p = {...r.planchers}, v = parseFloat(saisi.replace(",", ".")); v > 0 ? p[o.cle] = v : delete p[o.cle];
+      await reglerVentes({planchers: p});
+    }}}, [["", o.plancher ? `Min. ${euros(o.plancher)}` : "Options…"], exclue ? ["inclure", "Aligner de nouveau"] : ["exclure", "Ne jamais aligner"], ["plancher", "Prix minimum…"], ...(o.plancher ? [["sans", "Retirer le minimum"]] : [])].map(([v, t]) => h("option", {value: v}, t)));
+}
+$("#s-tri").onchange = e => { triS = e.target.value; dessinerVentes(); };
+$("#s-texte").oninput = e => { texteS = e.target.value.trim().toLowerCase(); combienS = 100; dessinerVentes(); };
+
 /* ---------- vendeurs */
 let vendeurs = [];
 async function chargerVendeurs() { vendeurs = (await api("vendeurs")).vendeurs; dessinerVendeurs(); }
@@ -1530,7 +1707,7 @@ $("#quitter").onclick = tenter(async () => {
 (async () => {
   aller(location.hash.slice(1) || "panier");
   await tenter(chargerEtat)();
-  if (!etat.cartes.length && !location.hash.slice(1).match(/vendeurs|frais/)) aller("releve");
+  if (!etat.cartes.length && !location.hash.slice(1).match(/ventes|vendeurs|frais/)) aller("releve");
   suivre();
 })();
 </script>

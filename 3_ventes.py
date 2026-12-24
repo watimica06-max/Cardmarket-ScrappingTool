@@ -1,0 +1,719 @@
+# -*- coding: utf-8 -*-
+"""
+Mes ventes : lit tes offres sur Cardmarket, compare chacune au marché, conseille un prix et le modifie sur le site.
+
+Ce fichier s'utilise depuis le module « Mes ventes » du cockpit. Le travail se fait en trois temps :
+1. relever_stock : toutes les pages de « My Offers ». Le site s'arrête à 300 offres par recherche ; au-delà, la lecture se
+   fait par tranches de prix, et le nombre d'offres lues est comparé à celui annoncé par le site.
+2. relever_marche : la page de chaque carte à comparer, dans sa langue, tous pays confondus.
+3. modifier_prix : la fenêtre « Edit » du site, remplie et enregistrée une offre à la fois. Avant d'enregistrer, l'offre,
+   son ancien prix, son état, sa langue et sa quantité doivent être ceux attendus ; sinon rien n'est envoyé.
+
+Données, dans le dossier Panier : ventes_stock.json (tes offres), ventes_marche.json (les prix des autres),
+ventes_reglages.json (réglages, cartes exclues, prix planchers), ventes_journal.csv (chaque modification).
+"""
+import csv
+import importlib.util
+import json
+import math
+import re
+import sys
+import time
+import webbrowser
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+from urllib.parse import unquote
+
+RACINE = Path(__file__).resolve().parent
+
+
+def _charger(nom, fichier):
+    spec = importlib.util.spec_from_file_location(nom, RACINE / fichier)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[nom] = module                  # demandé par les dataclasses
+    spec.loader.exec_module(module)
+    return module
+
+
+scrap = _charger("ventes_scrap", "1_scrap_listings.py")
+_optimiseur = None
+
+DOSSIER = RACINE / "Panier"
+STOCK, MARCHE = DOSSIER / "ventes_stock.json", DOSSIER / "ventes_marche.json"
+REGLAGES, JOURNAL = DOSSIER / "ventes_reglages.json", DOSSIER / "ventes_journal.csv"
+FORMAT = "%Y-%m-%d %H:%M"
+PAGE_STOCK = f"{scrap.BASE}/en/Pokemon/Stock/Offers/Singles"
+OFFRES_PAR_PAGE = 20           # offres par page de « My Offers »
+PRIX_SITE = 0.02               # prix le plus bas accepté par Cardmarket
+PRIX_IMAGE = 1.0               # prix le plus bas pour une offre qui a une photo
+FRAIS_H = 24                   # un marché relevé depuis moins longtemps n'est pas relu
+GROS_ECART = 0.5               # en euros : en dessous, une forte variation en % ne demande pas ton avis
+ECART_ISOLE = 0.2              # en euros : en dessous, un prix bas n'est pas traité comme isolé
+VIEUX_H = 72                   # au-delà, un prix conseillé est à vérifier
+CONFIRMATION = 15              # secondes laissées au site pour confirmer une modification
+DOUTES_MAX = 2                 # modifications non confirmées d'affilée avant l'arrêt
+ETATS_SITE = {"MT": "Mint", "NM": "Near Mint", "EX": "Excellent", "GD": "Good", "LP": "Light Played", "PL": "Played", "PO": "Poor"}
+GRADEE = re.compile(r"\b(PCA|PSA|CGC|BGS|CCC|SGC|ACE|AFG|graded|grad[ée]e?s?)\b", re.I)
+
+DEPART = {
+    "rang": 1,                 # place visée : 1 = le moins cher
+    "ecart": 0.01,             # combien sous le concurrent visé ; 0 = au même prix
+    "meilleurs": True,         # un meilleur état moins cher est aussi un concurrent
+    "pays": "",                # "" = tous les pays, "France" = seulement la France
+    "isole": 40,               # un prix seul, plus bas que le suivant de ce %, est ignoré ; 0 = jamais
+    "seuil": 0.05,             # ne pas bouger pour moins que ça
+    "sens": "",                # "baisse", "hausse" ou les deux
+    "baisse_max": 50, "hausse_max": 30,        # au-delà de ce %, la modification est à vérifier
+    "plancher": PRIX_SITE,     # jamais sous ce prix
+    "prix_min": 0, "prix_max": 0,              # cartes à aligner, d'après leur prix actuel ; 0 = pas de limite
+    "etats": [], "langues": [], "extensions": [], "raretes": [], "reverses": "",
+    "gradees": False,          # aligner aussi les cartes gradées
+    "exclus": {},              # {clé de l'offre: nom}
+    "planchers": {},           # {clé de l'offre: prix minimum}
+    "ignores": [],             # vendeurs dont le prix ne compte pas
+}
+
+
+# ---------------------------------------------------------------- données
+
+def lire_json(chemin, defaut):
+    try:
+        return json.loads(chemin.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return defaut
+    except ValueError:
+        raise ValueError(f"{chemin.name} est illisible : répare-le ou renomme-le.")
+
+
+def ecrire_json(chemin, donnees):
+    chemin.parent.mkdir(exist_ok=True)
+    provisoire = chemin.with_suffix(".tmp")
+    provisoire.write_text(json.dumps(donnees, ensure_ascii=False, indent=None if chemin == MARCHE else 1), encoding="utf-8")
+    provisoire.replace(chemin)
+
+
+def lire_reglages():
+    return {**DEPART, **{k: v for k, v in lire_json(REGLAGES, {}).items() if k in DEPART}}
+
+
+def enregistrer_reglages(recus):
+    """Garde les réglages reçus de la page, chacun dans ses limites. Lève ValueError s'ils sont illisibles."""
+    r = lire_reglages()
+    bornes = {"rang": (1, 20), "ecart": (0, 100), "isole": (0, 95), "seuil": (0, 100), "baisse_max": (0, 100),
+              "hausse_max": (0, 1000), "plancher": (PRIX_SITE, 10000), "prix_min": (0, 100000), "prix_max": (0, 100000)}
+    for k, v in recus.items():
+        if k in bornes:
+            v = float(v)
+            if not math.isfinite(v):
+                raise ValueError("Réglage illisible.")
+            v = min(bornes[k][1], max(bornes[k][0], v))
+            r[k] = int(v) if k == "rang" else round(v, 2)
+        elif k in ("meilleurs", "gradees"):
+            r[k] = bool(v)
+        elif k in ("etats", "langues", "extensions", "raretes", "ignores"):
+            r[k] = [str(x)[:100] for x in v]
+        elif k == "pays":
+            r[k] = "France" if v == "France" else ""
+        elif k == "sens":
+            r[k] = v if v in ("baisse", "hausse") else ""
+        elif k == "reverses":
+            r[k] = v if v in ("sans", "seules") else ""
+        elif k == "exclus":
+            r[k] = {str(c)[:300]: str(n)[:200] for c, n in v.items()}
+        elif k == "planchers":
+            r[k] = {str(c)[:300]: round(max(PRIX_SITE, float(p)), 2) for c, p in v.items() if p and math.isfinite(float(p))}
+    ecrire_json(REGLAGES, r)
+    return r
+
+
+def noter_modification(o, nouveau, resultat):
+    """Ajoute une ligne au journal des modifications ; un fichier ouvert dans Excel n'arrête pas le travail."""
+    try:
+        neuf = not JOURNAL.exists()
+        with JOURNAL.open("a", encoding="utf-8-sig" if neuf else "utf-8", newline="") as f:
+            w = csv.writer(f, delimiter=";")
+            if neuf:
+                w.writerow(["Date", "Carte", "Extension", "Etat", "Langue", "Reverse", "Ancien prix", "Nouveau prix", "Résultat", "Lien"])
+            w.writerow([datetime.now().strftime(FORMAT), o["nom"], o["extension"], o["etat"], o["langue"], "oui" if o["reverse"] else "non",
+                        *(f"{p:.2f}".replace(".", ",") for p in (o["prix"], nouveau)), resultat, o["lien"]])
+    except OSError as e:
+        print(f"  ! Journal des modifications non mis à jour : {e}")
+
+
+def lire_journal(combien=50):
+    if not JOURNAL.exists():
+        return []
+    with JOURNAL.open(encoding="utf-8-sig", newline="") as f:
+        return list(csv.DictReader(f, delimiter=";"))[-combien:][::-1]
+
+
+# ---------------------------------------------------------------- lecture de « My Offers »
+
+def lire_mes_offres(jetons):
+    """
+    Mes offres dans les éléments affichés de « My Offers ». Une offre va du lien de la carte au bouton « Edit ».
+    Renvoie (offres, nombre de boutons « Edit ») : les deux doivent être égaux, sinon la page est mal lue.
+    """
+    jetons, offres, boutons, o = scrap.sans_icones(jetons), [], 0, None
+    for texte, lien, genre in jetons:
+        m = re.search(r"/Products/Singles/([^/?#]+/[^/?#]+)(?:\?([^#]*))?", lien) if genre == "Hyperlink" else None
+        bas = texte.lower()
+        if m:
+            code = re.search(r"\blanguage=(\d+)", m.group(2) or "")
+            o = {"nom": re.sub(r"\s+", " ", texte), "chemin": unquote(m.group(1)), "code": int(code.group(1)) if code else 0,
+                 "extension": "", "rarete": "", "etat": "", "langue": "", "reverse": False, "scan": False, "special": False,
+                 "commentaire": "", "prix": None, "quantite": None}
+        elif genre == "Group" and bas == "edit":
+            boutons += 1
+            if o and o["prix"] and o["etat"] and o["quantite"]:
+                offres.append(o)
+            o = None
+        elif o is None:
+            continue
+        elif genre == "Hyperlink" and not o["extension"] and texte not in scrap.ETATS:
+            o["extension"] = texte
+        elif genre == "Image" and not o["etat"]:
+            o["rarete"] = texte
+        elif texte in scrap.ETATS and not o["langue"]:
+            o["etat"] = texte
+        elif texte.startswith("<img"):
+            o["scan"] = o["scan"] or "scan" in bas
+        elif genre == "Group" and o["prix"] is None and o["etat"]:
+            if "reverse holo" in bas:
+                o["reverse"] = True
+            elif re.fullmatch(r"(first|1st) edition\??|signed\??|altered\??|playset|foil", bas):
+                o["special"] = True
+            elif not o["langue"]:
+                o["langue"] = scrap.LANGUES.get(bas, (texte, 0))[0]
+            else:
+                o["commentaire"] = o["commentaire"] or texte       # fenêtre étroite : une bulle remplace le texte
+        elif o["prix"] is None and re.fullmatch(r"\d[\d.\s]*,\d\d\s*€", texte):
+            o["prix"] = scrap.prix_en_nombre(texte)
+        elif o["prix"] is not None and o["quantite"] is None and re.fullmatch(r"\d+", texte):
+            o["quantite"] = int(texte)
+        elif o["langue"] and o["prix"] is None and genre == "Text":
+            o["commentaire"] = texte
+    return offres, boutons
+
+
+def compte_annonce(jetons):
+    """(nombre d'offres annoncé, « et plus » ?, nombre de pages) d'une page de « My Offers »."""
+    textes = [t for t, *_ in scrap.sans_icones(jetons)]
+    i = next((i for i, t in enumerate(textes) if t == "Hits"), 0)
+    m = re.fullmatch(r"([\d.,\s]+)(\+?)", textes[i - 1]) if i else None
+    pages = next((p for p in (re.fullmatch(r"Page \d+ of (\d+)\+?", t) for t in textes) if p), None)
+    return (int(re.sub(r"\D", "", m.group(1))) if m else None, bool(m and m.group(2)), int(pages.group(1)) if pages else 1)
+
+
+def mon_nom(jetons):
+    return next((m.group(1) for m in (re.search(r"Articles From (\S+)$", t) for t, *_ in jetons) if m), "")
+
+
+def decorer(offres):
+    """Complète des offres lues : adresse, clé (la même tant que l'offre n'est pas refaite), numéro, gradée ou non."""
+    for n, o in enumerate(offres):
+        o.update(n=n, gradee=bool(GRADEE.search(o["commentaire"])), marche=f"{o['chemin']}|{o['code']}",
+                 lien=f"{scrap.BASE}/en/Pokemon/Products/Singles/{o['chemin']}" + (f"?language={o['code']}" if o["code"] else ""))
+        o["cle"] = "|".join([o["chemin"], o["langue"], o["etat"], *(k for k in ("reverse", "gradee", "special") if o[k])])
+    return offres
+
+
+@dataclass(eq=False)
+class Page:
+    """Une page à ouvrir. chemin : ce que son adresse doit contenir."""
+    nom: str
+    chemin: str
+    url: str
+    objet: object = None
+
+
+def page_stock(tranche, numero):
+    bas, haut = tranche
+    filtres = [f"minPrice={bas / 100:.2f}"] if bas else []
+    filtres += [f"maxPrice={haut / 100:.2f}"] if haut else []
+    adresse = PAGE_STOCK + ("?" + "&".join([*filtres, f"site={numero}"]) if filtres or numero > 1 else "")
+    nom = "Mes offres" + (f" de {bas / 100:.2f} €" if bas else "") + (f" jusqu'à {haut / 100:.2f} €" if haut else "") + f", page {numero}"
+    return Page(nom, adresse.split(".com")[1], adresse, (tranche, numero))
+
+
+def couper(tranche):
+    """Coupe une tranche de prix (en centimes, 0 = sans limite) en deux, ou None si c'est impossible."""
+    bas, haut = tranche
+    milieu = int(math.sqrt(max(bas, 1) * haut)) if haut else max(bas * 4, 100)
+    if haut and (milieu >= haut or milieu < bas):
+        milieu = haut - 1
+    return None if haut and haut <= max(bas, 2) else ((bas, milieu), (milieu + 1, haut))
+
+
+# ---------------------------------------------------------------- passage d'une page à l'autre
+
+def visiter(pages, faire, automate, relais, pause, verbe="Le travail"):
+    """
+    Ouvre ces pages une à une et appelle faire(page, pause), avec pause=None si la page est illisible. En arrière-plan
+    quand c'est possible, sinon au premier plan. faire peut ajouter des pages à la liste, et peut être rappelée pour la même
+    page si la fenêtre s'est perdue en route.
+    """
+    faites = 0
+    if relais:
+        fond = scrap.Fond(automate, relais, pause)
+        automate.sys.eveille(True)
+        try:
+            if not fond.ouvrir():
+                print("La fenêtre du relevé ne s'est pas ouverte : je continue au premier plan.")
+            else:
+                while pages:
+                    try:
+                        ouverte = fond.aller(pages[0], faites < 2)
+                        if ouverte is False:
+                            print("Je continue au premier plan : ne touche ni au clavier ni à la souris.")
+                            break
+                        if faites == 1 and ouverte and len(pages) > 1 and not fond.rangee:
+                            fond.ranger()
+                            print(f"{verbe} se fait en arrière-plan : tu peux utiliser ton PC. Laisse la session Windows ouverte.")
+                            if automate.notifier:
+                                automate.notifier("Tu peux faire autre chose", f"{verbe} continue en arrière-plan. Je te préviens si j'ai besoin de toi.")
+                        faire(pages[0], fond.pause if ouverte else None)
+                    except scrap.Perdue:
+                        continue
+                    pages.pop(0)
+                    faites += 1
+        finally:
+            fond.fermer()
+            automate.sys.eveille(False)
+    while pages:
+        webbrowser.open_new_tab(pages[0].url)
+        lisible = scrap.attendre_fiche(automate, [pages[0]], pause)
+        faire(pages[0], pause if lisible else None)
+        automate.fermer_onglet()
+        pages.pop(0)
+
+
+def lire_ici(automate, page, pause):
+    """La page affichée, session ouverte ; attend qu'elle soit là."""
+    while True:
+        fiche = automate.lire()
+        if fiche and page.chemin in unquote(fiche[0]) and not scrap.deconnecte(fiche[2]):
+            return fiche
+        automate._signaler_absence()
+        pause()
+
+
+# ---------------------------------------------------------------- relevé de mes offres
+
+def relever_stock(automate, relais, pause):
+    """Lit toutes mes offres et les enregistre. Renvoie vrai si le compte y est."""
+    pages, lues, nom, manques = [page_stock((0, 0), 1)], [], [""], []
+    tranches = {}                              # {tranche: [offres annoncées, offres lues]}
+    faites = [0]
+
+    def faire(p, attendre):
+        tranche, numero = p.objet
+        print(f"[{faites[0] + 1}/{faites[0] + len(pages)}] {p.nom}")
+        if not attendre:
+            manques.append(f"{p.nom} illisible")
+            return
+        vues, depuis, debut = None, time.monotonic(), time.monotonic()
+        while True:                            # attend que la page ne bouge plus
+            fiche = lire_ici(automate, p, attendre)
+            offres, boutons = lire_mes_offres(fiche[2])
+            annonce, plus, combien = compte_annonce(fiche[2])
+            if (len(offres), boutons, annonce) != vues:
+                vues, depuis = (len(offres), boutons, annonce), time.monotonic()
+            pleine = boutons and (boutons == OFFRES_PAR_PAGE or numero == combien)
+            if time.monotonic() - depuis > (0.6 if pleine and annonce else 4):
+                break
+            if time.monotonic() - debut > 40:
+                break
+            attendre()
+        faites[0] += 1
+        nom[0] = nom[0] or mon_nom(fiche[2])
+        hors = [o for o in offres if round(o["prix"] * 100) < tranche[0] or tranche[1] and round(o["prix"] * 100) > tranche[1]]
+        if hors:                               # chaque tranche rendrait les mêmes offres : on lit ce que le site montre sans filtre
+            if "sans filtre" not in tranches:
+                manques.append("le site n'applique pas mon filtre de prix : seules ses premières offres sont lues")
+                lues.clear()
+                tranches.clear()
+                tranches["sans filtre"] = None
+                pages[1:] = [page_stock((0, 0), n) for n in range(1, max(combien, 1) + 1)]
+            return
+        if "sans filtre" in tranches:
+            tranches.setdefault(tranche, [annonce or 0, 0, 0])
+        elif numero == 1:
+            if plus:
+                moities = couper(tranche)
+                if moities:
+                    print(f"  Plus de {annonce} offres : je les lis par tranches de prix.")
+                    pages[1:1] = [page_stock(m, 1) for m in moities]
+                    return
+                manques.append(f"plus de {annonce} offres entre {tranche[0] / 100:.2f} et {tranche[1] / 100:.2f} €")
+            tranches[tranche] = [annonce or 0, 0, 0]
+            pages[1:1] = [page_stock(tranche, n) for n in range(2, combien + 1)]
+        if len(offres) != boutons:
+            manques.append(f"{p.nom} : {boutons - len(offres)} offre(s) mal lue(s)")
+        tranches[tranche][1] += len(offres)
+        tranches[tranche][2] += sum(o["quantite"] for o in offres)
+        lues.extend(offres)
+        print(f"  {len(offres)} offres")
+
+    visiter(pages, faire, automate, relais, pause, "La lecture de tes offres")
+    for annonce, n, exemplaires in filter(None, tranches.values()):
+        if annonce not in (n, exemplaires):
+            manques.append(f"{n} offres lues sur {annonce} annoncées")
+    if not lues:
+        print("! Aucune offre lue : je garde le relevé précédent.")
+        return False
+    ecrire_json(STOCK, {"date": datetime.now().strftime(FORMAT), "compte": nom[0], "manques": list(dict.fromkeys(manques)), "offres": decorer(lues)})
+    print(f"{len(lues)} offres en vente, pour {sum(o['prix'] * o['quantite'] for o in lues):.2f} €.")
+    for m in dict.fromkeys(manques):
+        print(f"! {m}")
+    return not manques
+
+
+# ---------------------------------------------------------------- marché
+
+def dans_le_choix(o, r):
+    """"" si cette offre est à aligner avec ces réglages, sinon la raison."""
+    if o["cle"] in r["exclus"]:
+        return "exclue"
+    if o["special"]:
+        return "signée, altérée ou 1re édition"
+    if o["gradee"] and not r["gradees"]:
+        return "gradée"
+    if o["prix"] < r["prix_min"] or r["prix_max"] and o["prix"] > r["prix_max"]:
+        return "hors des prix choisis"
+    for champ, cle in (("etats", "etat"), ("langues", "langue"), ("extensions", "extension"), ("raretes", "rarete")):
+        if r[champ] and o[cle] not in r[champ]:
+            return "hors des filtres"
+    if r["reverses"] and o["reverse"] != (r["reverses"] == "seules"):
+        return "hors des filtres"
+    return ""
+
+
+def defauts(commentaire):
+    global _optimiseur
+    _optimiseur = _optimiseur or _charger("ventes_optimiseur", "2_optimiser_panier.py")
+    return _optimiseur.defauts(commentaire)
+
+
+def comparables(o, offres, r, compte):
+    """Offres des autres pour la même carte, comparables à la mienne, tous états confondus, triées par prix."""
+    ignores = {v.lower() for v in r["ignores"]} | {compte.lower()}
+    return sorted((x for x in offres if not x["moi"] and x["vendeur"].lower() not in ignores and x["reverse"] == o["reverse"]
+                   and x["langue"] in (o["langue"], "?") and x["etat"] in scrap.ETATS and not x["special"]
+                   and bool(GRADEE.search(x["commentaire"])) == o["gradee"]
+                   and (not r["pays"] or x["pays"] == r["pays"]) and not defauts(x["commentaire"])), key=lambda x: x["prix"])
+
+
+def rivaux(o, comparees, r):
+    """Le meilleur prix de chaque vendeur pour le même état, ou un meilleur état."""
+    mien, vus = scrap.ETATS.index(o["etat"]), {}
+    for x in comparees:
+        rang = scrap.ETATS.index(x["etat"])
+        if rang == mien or rang < mien and r["meilleurs"]:
+            vus.setdefault(x["vendeur"].lower(), x)
+    return list(vus.values())
+
+
+def est_frais(marche, cle, heures=FRAIS_H):
+    try:
+        return datetime.now() - datetime.strptime(marche[cle]["date"], FORMAT) < timedelta(hours=heures)
+    except (KeyError, ValueError):
+        return False
+
+
+def en_offre(x):
+    return {"vendeur": x["Vendeur"], "pays": x["Pays"], "etat": x["Etat"], "langue": x["Langue"], "reverse": x["Reverse"] == "oui",
+            "prix": scrap.prix_en_nombre(x["Prix"]), "stock": int(x["Stock"] or 1), "commentaire": x["Commentaire"],
+            "special": x["Special"], "moi": x["Moi"]}
+
+
+def a_comparer(stock, r, marche, tout):
+    """{clé du marché: mes offres à aligner} dont les prix sont à relire."""
+    cartes = {}
+    for o in stock["offres"]:
+        if not dans_le_choix(o, r) and (tout or not est_frais(marche, o["marche"])):
+            cartes.setdefault(o["marche"], []).append(o)
+    return cartes
+
+
+def relever_marche(automate, relais, pause, tout):
+    """Relève les prix des autres pour mes offres à aligner. Renvoie vrai si tout est lu."""
+    stock, r, marche = lire_json(STOCK, None), lire_reglages(), lire_json(MARCHE, {})
+    if not stock:
+        raise ValueError("Lis d'abord tes offres.")
+    cartes = a_comparer(stock, r, marche, tout)
+    if not cartes:
+        print(f"Tous les prix ont moins de {FRAIS_H} h : rien à relever.")
+        return True
+    pages = [Page(l[0]["nom"], l[0]["chemin"], l[0]["lien"], l) for l in cartes.values()]
+    nombre, ratees, faites = len(pages), [], [0]
+
+    def faire(p, attendre):
+        print(f"[{faites[0] + 1}/{nombre}] {p.nom}")
+
+        def assez(lignes, prix):               # on connaît le bas du marché de chacune de mes offres : inutile d'aller plus loin
+            offres = [en_offre(x) for x in lignes]
+            return all(len(rivaux(o, comparables(o, offres, r, stock["compte"]), r)) >= r["rang"] + 4 for o in p.objet)
+        lu = attendre and automate.derouler(scrap.Souhait(p.nom, p.chemin, 1, set(), "", "Any", 0), None, attendre, assez)
+        faites[0] += 1
+        if not lu or not scrap.lecture_saine(*lu[:2]):
+            print("  ! Offres illisibles.")
+            ratees.append(p.nom)
+            return
+        marche[p.objet[0]["marche"]] = {"date": datetime.now().strftime(FORMAT), "complet": bool(lu[2]), "offres": [en_offre(x) for x in lu[0]]}
+        ecrire_json(MARCHE, marche)
+        print(f"  {len(lu[0])} offres")
+
+    visiter(pages, faire, automate, relais, pause, "La lecture du marché")
+    if ratees:
+        print(f"! {len(ratees)} carte(s) illisible(s) : {', '.join(ratees[:10])}")
+    return not ratees
+
+
+# ---------------------------------------------------------------- prix conseillé
+
+def conseiller(o, m, r, compte):
+    """
+    Le prix conseillé pour mon offre o, d'après le marché m de sa carte. Renvoie {avis, cible, raisons, place, rivaux}.
+    avis : baisser, monter, ok, verifier (à décider toi-même), seul (personne à qui se comparer), inconnu (marché pas lu).
+    """
+    if not m:
+        return {"avis": "inconnu", "cible": None, "raisons": [], "place": None, "rivaux": []}
+    cents = lambda x: round(x * 100)           # noqa: E731
+    comparees = comparables(o, m["offres"], r, compte)
+    liste, raisons, doutes = rivaux(o, comparees, r), [], []
+    mien = cents(o["prix"])
+    resultat = {"place": 1 + sum(cents(x["prix"]) < mien for x in liste), "date": m["date"],
+                "rivaux": [[x["etat"], x["prix"], x["vendeur"], x["pays"]] for x in liste[:6]],
+                "dessous": [[x["etat"], x["prix"]] for x in comparees if scrap.ETATS.index(x["etat"]) > scrap.ETATS.index(o["etat"])][:3]}
+    if not liste:
+        return {**resultat, "avis": "seul", "cible": None, "raisons": ["personne d'autre dans cet état ou mieux"]}
+    def viser(parmi):
+        """(concurrent visé, prix en centimes) : celui à la place voulue, ou le dernier s'ils sont moins nombreux."""
+        x = parmi[min(r["rang"], len(parmi)) - 1]
+        return x, cents(x["prix"]) - cents(r["ecart"])
+    isole = lambda a, b: r["isole"] and b["prix"] - a["prix"] >= ECART_ISOLE and a["prix"] < (1 - r["isole"] / 100) * b["prix"]  # noqa: E731
+    utiles = list(liste)
+    vise, cible = viser(utiles)
+    # un prix seul très en dessous des autres sera vite vendu : descendre à son niveau ferait perdre de l'argent
+    while cible < mien and len(utiles) >= 3 and len(liste) - len(utiles) < 2 and utiles[0]["stock"] < 3 and isole(*utiles[:2]):
+        raisons.append(f"prix isolé ignoré : {utiles[0]['etat']} à {utiles[0]['prix']:.2f} €")
+        utiles.pop(0)
+        vise, cible = viser(utiles)
+        if cible >= mien:                      # sans lui, je suis déjà bien placé : ce n'est pas une raison de monter
+            return {**resultat, "avis": "ok", "cible": None, "raisons": raisons}
+    if cible < mien and len(utiles) == 2 and isole(*utiles):
+        doutes.append("le moins cher est très en dessous du suivant")
+    if vise["etat"] != o["etat"]:
+        raisons.append(f"une {vise['etat']} est à {vise['prix']:.2f} €")
+    planchers = [cents(r["plancher"]), cents(r["planchers"].get(o["cle"], 0)), cents(PRIX_IMAGE) if o["scan"] else 0]
+    if cible < max(planchers):
+        cible = max(planchers)
+        raisons.append("prix plancher" if cible != cents(PRIX_IMAGE) or not o["scan"] else "1 € minimum avec une photo")
+    ecart = cible - mien
+    if abs(ecart) < max(1, cents(r["seuil"])) or r["sens"] == ("hausse" if ecart < 0 else "baisse"):
+        return {**resultat, "avis": "ok", "cible": None, "raisons": raisons}
+    pct = abs(ecart) / mien * 100
+    gros = abs(ecart) >= cents(GROS_ECART)
+    if gros and ecart < 0 and pct > r["baisse_max"]:
+        doutes.append(f"baisse de {pct:.0f} %")
+    if gros and ecart > 0 and pct > r["hausse_max"]:
+        doutes.append(f"hausse de {pct:.0f} %")
+    if gros and ecart > 0 and len(utiles) < 2:
+        doutes.append("un seul vendeur pour comparer")
+    dessous = resultat["dessous"]
+    if ecart < 0 and dessous and cents(dessous[0][1]) - cible >= max(cents(ECART_ISOLE), cents(r["seuil"])):
+        doutes.append(f"une {dessous[0][0]} se vend plus cher ({dessous[0][1]:.2f} €)")
+    if not m["complet"] and len(liste) < r["rang"] + 2:
+        doutes.append("marché lu en partie")
+    if not est_frais({0: m}, 0, VIEUX_H):
+        doutes.append("prix relevés il y a plus de 3 jours")
+    return {**resultat, "avis": "verifier" if doutes else "baisser" if ecart < 0 else "monter", "cible": cible / 100, "raisons": doutes + raisons}
+
+
+def tableau():
+    """Tout ce qu'affiche le module : mes offres, leur position, le prix conseillé, les réglages et le journal."""
+    stock, r, marche = lire_json(STOCK, {}), lire_reglages(), lire_json(MARCHE, {})
+    offres = []
+    for o in stock.get("offres", []):
+        hors = dans_le_choix(o, r)
+        offres.append({**o, "hors": hors, **({"avis": "hors", "cible": None, "raisons": [hors], "place": None, "rivaux": []} if hors
+                                             else conseiller(o, marche.get(o["marche"]), r, stock["compte"])),
+                       "plancher": r["planchers"].get(o["cle"])})
+    journal = lire_journal()
+    return {"date": stock.get("date", ""), "manques": stock.get("manques", []), "offres": offres, "reglages": r, "depart": DEPART,
+            "a_relever": len(a_comparer(stock, r, marche, False)) if stock else 0,
+            "a_relire": len(a_comparer(stock, r, marche, True)) if stock else 0,
+            "journal": journal, "eprouve": any(x["Résultat"] == "modifié" for x in lire_journal(100000))}
+
+
+# ---------------------------------------------------------------- modification sur le site
+
+@dataclass
+class Changement:
+    offre: dict
+    nouveau: float
+
+
+def verifier_changements(demandes, date):
+    """[Changement] à partir de [{n, ancien, nouveau}] reçus de la page. Lève ValueError au moindre désaccord."""
+    stock, changements = lire_json(STOCK, {}), []
+    if not stock or stock["date"] != date:
+        raise ValueError("Tes offres ont été relues entre-temps : recharge la page.")
+    par_n = {o["n"]: o for o in stock["offres"]}
+    for d in demandes:
+        o, nouveau = par_n.get(d["n"]), round(float(d["nouveau"]), 2)
+        if not o or abs(o["prix"] - float(d["ancien"])) > 0.004:
+            raise ValueError("Une offre a changé : recharge la page.")
+        mini = PRIX_IMAGE if o["scan"] else PRIX_SITE
+        if not math.isfinite(nouveau) or not mini <= nouveau <= 50000:
+            raise ValueError(f"Prix refusé pour {o['nom']} : {mini:.2f} € minimum" + (" avec une photo." if o["scan"] else "."))
+        if abs(nouveau - o["prix"]) > 0.004:
+            changements.append(Changement(o, nouveau))
+    if len({c.offre["n"] for c in changements}) != len(changements):
+        raise ValueError("La même offre est demandée deux fois.")
+    return changements
+
+
+def mes_lignes(jetons):
+    """[(numéro du bouton « Edit », ma ligne)] sur la page d'une carte."""
+    tout, lignes, numero, debut = scrap.Souhait("", "", 1, set(), "", "Any", 0), [], 0, None
+    for i, (texte, _, genre) in enumerate(jetons):
+        if re.match(r"item location\s*:", texte, re.I):
+            debut = i
+        elif genre == "Group" and texte.strip() == "Edit":
+            numero += 1
+            if debut is not None:
+                lues = scrap.analyser_jetons(jetons[debut:i + 1], tout, True)[0]
+                if len(lues) == 1:
+                    lignes.append((numero, en_offre(lues[0])))
+            debut = None
+    return lignes
+
+
+def semblables(jetons, o, prix):
+    """Numéros des boutons « Edit » de mes offres identiques à o, à ce prix."""
+    return [n for n, x in mes_lignes(jetons) if x["etat"] == o["etat"] and x["langue"] == o["langue"] and x["reverse"] == o["reverse"]
+            and x["stock"] == o["quantite"] and x["commentaire"] == scrap.propre(o["commentaire"]) and abs(x["prix"] - prix) < 0.005]
+
+
+def changer(automate, page, c, pause, essai):
+    """Modifie le prix d'une offre sur la page de sa carte, déjà affichée. Renvoie "modifié", ou ce qui l'a empêché."""
+    o, fin = c.offre, time.monotonic() + 8
+    time.sleep(scrap.PAGE_PRETE)               # les scripts du site se chargent
+    while True:
+        jetons = lire_ici(automate, page, pause)[2]
+        avant, deja = semblables(jetons, o, o["prix"]), semblables(jetons, o, c.nouveau)
+        if avant or time.monotonic() > fin:
+            break
+        pause()
+    if not avant:
+        return "modifié" if deja else "offre introuvable à ce prix : vendue, ou modifiée depuis le relevé"
+    hwnd, sys_ = automate.page[0], automate.sys
+    if not sys_.ouvrir_modification(hwnd, avant[0], o["prix"]):
+        return "le bouton « Edit » n'a pas répondu"
+
+    def bon(f, prix):
+        """Le formulaire est-il bien celui de cette offre, avec ce prix dans le champ ?"""
+        return isinstance(f, dict) and f["etat"] == ETATS_SITE[o["etat"]] and scrap.LANGUES.get(f["langue"].lower(), (f["langue"],))[0] == o["langue"] \
+            and scrap.propre(f["commentaire"]) == scrap.propre(o["commentaire"]) and f["quantite"] == str(o["quantite"]) \
+            and re.fullmatch(r"\d*[.,]?\d*", f["prix"]) and abs(float(f["prix"].replace(",", ".") or 0) - prix) < 0.005
+    fin, f = time.monotonic() + 12, None
+    while not isinstance(f, dict):
+        f = sys_.formulaire(hwnd)
+        if time.monotonic() > fin:
+            return "la fenêtre de modification ne ressemble pas à celle que je connais" if f == "inconnu" else "la fenêtre de modification ne s'ouvre pas"
+        pause()
+    if not bon(f, o["prix"]):
+        if f["quantite"] != str(o["quantite"]):
+            return f"{o['quantite']} exemplaires, mais le site n'en propose que {f['quantite']} : à modifier à la main"
+        return "la fenêtre de modification montre une autre offre"
+    f, fin = sys_.formulaire(hwnd, c.nouveau), time.monotonic() + 4
+    while not bon(f, c.nouveau):               # le navigateur met un instant à montrer la nouvelle valeur
+        if time.monotonic() > fin:
+            return "le nouveau prix n'est pas passé dans le formulaire"
+        pause()
+        f = sys_.formulaire(hwnd)
+    if essai:
+        return "essai : formulaire rempli, rien d'enregistré"
+    if sys_.valider_formulaire(hwnd, c.nouveau) is False:
+        return "le bouton « Edit article » n'a pas répondu"
+    fin = time.monotonic() + CONFIRMATION
+    while time.monotonic() < fin:              # sans regarder l'arrêt : on veut savoir si cette modification a compté
+        fiche = automate.lire()
+        if fiche and page.chemin in unquote(fiche[0]) and len(semblables(fiche[2], o, c.nouveau)) > len(deja) \
+                and len(semblables(fiche[2], o, o["prix"])) < len(avant):
+            return "modifié"
+        time.sleep(0.3)
+    return "non confirmé par le site : vérifie cette offre"
+
+
+def modifier_prix(changements, automate, relais, pause, essai=False, suivi=None):
+    """Applique ces changements. Renvoie vrai s'ils sont tous passés."""
+    pages = [Page(c.offre["nom"], c.offre["chemin"], c.offre["lien"], c) for c in changements]
+    nombre, compte = len(pages), {"faits": 0, "doutes": 0, "traites": 0}
+
+    def faire(p, attendre):
+        c, o = p.objet, p.objet.offre
+        print(f"[{compte['traites'] + 1}/{nombre}] {o['nom']} {o['etat']}{' Reverse' if o['reverse'] else ''} : {o['prix']:.2f} € -> {c.nouveau:.2f} €")
+        resultat = changer(automate, p, c, attendre, essai) if attendre else "page illisible"
+        compte["traites"] += 1
+        reussi = resultat == "modifié" or essai and resultat.startswith("essai")
+        compte["faits"] += reussi
+        compte["doutes"] = compte["doutes"] + 1 if re.search("non confirmé|ne ressemble pas", resultat) else 0
+        print(f"  {'' if reussi else '! '}{resultat[0].upper() + resultat[1:]}")
+        if not essai:
+            noter_modification(o, c.nouveau, resultat)
+        if resultat == "modifié":
+            stock = lire_json(STOCK, {})
+            for x in stock.get("offres", []):
+                if x["n"] == o["n"] and x["cle"] == o["cle"]:
+                    x["prix"] = c.nouveau
+            ecrire_json(STOCK, stock)
+        if suivi:
+            suivi(o, c.nouveau, resultat)
+        if compte["doutes"] >= DOUTES_MAX and len(pages) > 1:
+            print("Le site ne réagit pas comme prévu : j'arrête là.")
+            del pages[1:]
+
+    visiter(pages, faire, automate, relais, pause, "La modification des prix")
+    print(f"\n{compte['faits']} offre(s) sur {nombre} " + ("essayée(s), rien n'a été enregistré." if essai else "modifiée(s)."))
+    return compte["faits"] == nombre
+
+
+# ---------------------------------------------------------------- travail demandé par le cockpit
+
+def travailler(etapes, automate, arret, connexion, relais, tout=False, changements=(), essai=False, suivi=None):
+    """
+    etapes : parmi « stock », « marche », « prix » (changements choisis) et « auto » (tous les conseils sûrs). Une étape ratée
+    arrête les modifications automatiques. Renvoie vrai si tout est fait.
+    """
+    def pause():
+        if arret():
+            raise KeyboardInterrupt
+        time.sleep(0.3)
+    print("Reste devant l'écran pour les deux premières pages : la suite se fait en arrière-plan." if relais
+          else "Ne touche ni au clavier ni à la souris pendant ce temps.")
+    reussi = True
+    try:
+        scrap.ouvrir_session(automate, connexion, pause)
+        for etape in etapes:
+            if etape == "stock":
+                reussi = relever_stock(automate, relais, pause) and reussi
+            elif etape == "marche":
+                reussi = relever_marche(automate, relais, pause, tout) and reussi
+            elif etape == "prix":
+                reussi = modifier_prix(list(changements), automate, relais, pause, essai, suivi) and reussi
+            elif not reussi:
+                print("! Relevé incomplet : je ne modifie aucun prix tout seul. Regarde les conseils et choisis.")
+            else:
+                surs = [Changement(o, o["cible"]) for o in tableau()["offres"] if o["avis"] in ("baisser", "monter")]
+                print(f"{len(surs)} prix à modifier." if surs else "Aucun prix à modifier.")
+                reussi = not surs or modifier_prix(surs, automate, relais, pause, False, suivi)
+    except KeyboardInterrupt:
+        print("\nArrêté.")
+        reussi = False
+    finally:
+        automate.sys.fermer()
+    return reussi

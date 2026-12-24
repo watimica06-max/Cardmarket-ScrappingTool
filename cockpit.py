@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Cockpit : pilote le relevé (script 1) et l'optimiseur (script 2) depuis le navigateur.
+Cockpit : pilote le relevé (script 1), l'optimiseur (script 2) et les ventes (script 3) depuis le navigateur.
 
   double-clic sur Cardmarket.bat
   python cockpit.py [--port 8770] [--sans-navigateur]
@@ -42,7 +42,7 @@ _numeros = count(1)
 
 def version():
     """Change dès que le programme est modifié : le cockpit déjà ouvert sait alors qu'il doit redémarrer."""
-    return ",".join(str((RACINE / f).stat().st_mtime_ns) for f in ("cockpit.py", "1_scrap_listings.py"))
+    return ",".join(str((RACINE / f).stat().st_mtime_ns) for f in ("cockpit.py", "1_scrap_listings.py", "3_ventes.py"))
 
 
 VERSION = version()
@@ -66,6 +66,7 @@ def charger(fichier):
 
 
 scrap = charger("1_scrap_listings.py")
+ventes = charger("3_ventes.py")
 
 
 # ---------------------------------------------------------------- relevé
@@ -98,7 +99,7 @@ class Connexion:
 
 
 class Releve:
-    """Le travail en cours dans le navigateur, un seul à la fois : un relevé, ou l'ajout au panier Cardmarket."""
+    """Le travail en cours dans le navigateur, un seul à la fois : relevé, ajout au panier Cardmarket ou ventes."""
 
     def __init__(self, sortie):
         self.sortie, self.verrou, self.connexion = sortie, threading.Lock(), Connexion()
@@ -124,7 +125,7 @@ class Releve:
         """travail(automate) fait le travail et renvoie vrai s'il est complet."""
         with self.verrou:
             if self.en_cours:
-                raise Erreur("Un relevé ou un ajout au panier est déjà en cours.")
+                raise Erreur("Un travail est déjà en cours dans le navigateur : attends sa fin ou arrête-le.")
             self.stop.clear()
             self.connexion = Connexion()
             self.lignes, self.reste, self.fait, self.total, self.reussi = [], "", 0, 0, None
@@ -156,6 +157,20 @@ class Releve:
                                 "fait": fait, "voulu": article.quantite, "message": message})
         self.lancer("panier", lambda automate: scrap.remplir_panier(
             articles, automate, self.stop.is_set, self.connexion, suivi))
+
+    def vendre(self, genre, etapes, tout, changements, essai, adresse, delai):
+        """genre : « ventes » (lectures) ou « prix » (modifications)."""
+        def suivi(offre, nouveau, resultat):
+            self.ajouts.append({"n": offre["n"], "nouveau": nouveau, "resultat": resultat})
+
+        def travail(automate):
+            self.relais = scrap.Relais(adresse + "relais") if adresse else None
+            automate.delai = delai
+            reussi = ventes.travailler(etapes, automate, self.stop.is_set, self.connexion, self.relais, tout, changements, essai, suivi)
+            if self.relais and not self.stop.is_set():
+                scrap.notifier("Mes ventes : terminé" if reussi else "Mes ventes : à regarder", "Le détail est dans le cockpit.")
+            return reussi
+        self.lancer(genre, travail)
 
     def _travailler(self, travail):
         moi = threading.get_ident()
@@ -320,6 +335,44 @@ class Cockpit:
         if not articles:
             raise Erreur("Aucune carte à ajouter.")
         self.releve.remplir(articles)
+        return self.releve.etat()
+
+    def tableau_ventes(self):
+        try:
+            return ventes.tableau()
+        except ValueError as e:
+            raise Erreur(str(e))
+
+    def regler_ventes(self, corps):
+        with self.ecriture:
+            try:
+                ventes.enregistrer_reglages(corps)
+            except (TypeError, ValueError, AttributeError):
+                raise Erreur("Réglage illisible.")
+        return self.tableau_ventes()
+
+    def lancer_ventes(self, corps):
+        """Relève mes offres et leur marché, ou modifie les prix choisis dans la page."""
+        if sys.platform != "win32":
+            raise Erreur("Les ventes ne se pilotent que sous Windows.")
+        etapes = corps.get("etapes")
+        if etapes not in (["stock"], ["marche"], ["stock", "marche"], ["prix"], ["stock", "marche", "auto"]):
+            raise Erreur("Étapes inconnues.")
+        changements = []
+        try:
+            delai = min(600, max(10, int(corps.get("delai") or scrap.DELAI_ALERTE)))
+            if etapes == ["prix"]:
+                changements = ventes.verifier_changements(corps.get("changements") or [], str(corps.get("date") or ""))
+                if not changements:
+                    raise Erreur("Aucun prix à modifier.")
+            elif etapes == ["marche"] and not ventes.STOCK.exists():
+                raise Erreur("Lis d'abord tes offres.")
+            elif "auto" in etapes and not ventes.tableau()["eprouve"]:
+                raise Erreur("Modifie d'abord un prix à la main depuis le tableau : l'automatique s'ouvre après un premier succès.")
+        except (KeyError, TypeError, ValueError) as e:
+            raise Erreur(str(e) if isinstance(e, ValueError) else "Demande illisible.")
+        self.releve.vendre("prix" if etapes == ["prix"] or "auto" in etapes else "ventes", etapes, bool(corps.get("tout")), changements,
+                           bool(corps.get("essai")), self.adresse if corps.get("fond", True) else "", delai)
         return self.releve.etat()
 
     def arreter_releve(self, corps):
@@ -577,7 +630,7 @@ class Requete(BaseHTTPRequestHandler):
         if chemin == "/api/releve":
             m = re.search(r"depuis=(\d+)", requete)
             return self.traiter(c.releve.etat, int(m.group(1)) if m else 0)
-        actions = {"/api/etat": c.etat, "/api/vendeurs": c.vendeurs, "/api/frais": c.frais, "/api/corrections": c.corrections}
+        actions = {"/api/etat": c.etat, "/api/vendeurs": c.vendeurs, "/api/frais": c.frais, "/api/corrections": c.corrections, "/api/ventes": c.tableau_ventes}
         if chemin in actions:
             return self.traiter(actions[chemin])
         self.envoyer(404, {"erreur": "Page inconnue."})
@@ -594,7 +647,7 @@ class Requete(BaseHTTPRequestHandler):
             return self.envoyer(400, {"erreur": "Requête illisible."})
         c = self.cockpit
         actions = {"/api/listes": c.ajouter_liste, "/api/liste": c.modifier_liste, "/api/releve": c.lancer_releve,
-                   "/api/remplir": c.remplir_panier,
+                   "/api/remplir": c.remplir_panier, "/api/ventes/lancer": c.lancer_ventes, "/api/ventes/reglages": c.regler_ventes,
                    "/api/releve/stop": c.arreter_releve,
                    "/api/releve/reprendre": c.reprendre,
                    "/api/releve/connecte": c.confirmer_connexion, "/api/parcourir": c.parcourir, "/api/panier": c.panier,

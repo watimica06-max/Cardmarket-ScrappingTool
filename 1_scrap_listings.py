@@ -263,11 +263,12 @@ def sans_icones(jetons):
     return [j for j in propres if j[0]]
 
 
-def analyser_jetons(jetons, s):
+def analyser_jetons(jetons, s, partout=False):
     """
     Lit les offres dans les éléments affichés, [(texte, lien, type)] dans l'ordre de la page.
     Une offre = note, ventes, pays, vendeur (lien /Users/), état, langue, prix, stock.
     Renvoie (lignes de CSV sans ligne vide, offres écartées par motif, prix de toutes les offres ou None).
+    partout : garde tous les pays, et ajoute à chaque ligne « Pays », « Moi » (mon offre) et « Special » (signée, altérée...).
     """
     jetons = sans_icones(jetons)
     lignes, ecartees, tous, maintenant = [], Counter(), [], datetime.now().strftime(FORMAT_DATE)
@@ -288,7 +289,7 @@ def analyser_jetons(jetons, s):
                 ventes = str(int(m.group(1)) * {"": 1, "K": 1000, "M": 1000000}[m.group(2)])
         etat = langue = ""
         prix = stock = None
-        reverse = suivi = inachetable = False
+        reverse = suivi = inachetable = moi = special = False
         textes, infobulles = [], []            # commentaire du vendeur : un texte, ou une icône si la fenêtre est étroite
         for texte, _, genre in bloc:
             bas = texte.lower()
@@ -302,6 +303,8 @@ def analyser_jetons(jetons, s):
                 suivi = True
             elif bas.startswith("you cannot buy"):
                 inachetable = True
+            elif genre == "Group" and bas == "edit":
+                moi = True
             elif prix is None and re.fullmatch(r"\d[\d.\s]*,\d\d\s*€", texte):
                 prix = prix_en_nombre(texte)
             elif prix is not None and stock is None and re.fullmatch(r"\d+", texte):
@@ -311,16 +314,21 @@ def analyser_jetons(jetons, s):
                     textes.append(texte)
                 elif genre == "Group" and not re.fullmatch(r"(first|1st) edition|signed|altered|playset|foil", bas):
                     infobulles.append(texte)
+                elif genre == "Group":
+                    special = True
         tous.append(prix)
+        pays = bloc[0][0].split(":", 1)[1].strip()
         if not prix:
             ecartees["sans prix lisible"] += 1
-        elif bloc[0][0].split(":", 1)[1].strip().lower() != "france":
+        elif pays.lower() != "france" and not partout:
             ecartees["hors France"] += 1
         elif inachetable:
             ecartees["non vendue(s) en France"] += 1
         else:
             lignes.append(ligne_offre(s, vendeur, prix, etat, langue, reverse, suivi, ventes, stock or "1", maintenant,
                                       " ".join(textes) or " ".join(dict.fromkeys(infobulles))))
+            if partout:
+                lignes[-1].update(Pays=pays, Moi=moi, Special=special)
     return lignes, ecartees, tous
 
 
@@ -866,6 +874,54 @@ while ($null -ne ($ligne = [Console]::In.ReadLine())) {
     }
     $p = Page ([int64]$h)
     if (-not $p) { [Console]::Out.WriteLine('vide'); continue }
+    if ($commande -eq 'stylo') {
+      # ouvre la modification de mon offre : le numero-ieme bouton Edit de la page, si elle est bien a ce prix
+      $actif = $cachePlein.Activate()
+      try { $elements = $p[0].FindAll($tout, [System.Windows.Automation.Condition]::TrueCondition) } finally { $actif.Dispose() }
+      $n = 0; $prix = ''; $trouve = $false; $reponse = 'non'
+      foreach ($e in $elements) {
+        $nom = ([string]$e.GetCachedPropertyValue($A::NameProperty)).Trim(); $genre = $e.GetCachedPropertyValue($A::ControlTypeProperty)
+        if ($trouve) {
+          if ($genre -eq [System.Windows.Automation.ControlType]::Button -and $e.Current.IsEnabled) {
+            $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $reponse = 'ok'
+          }
+          break
+        }
+        if ($nom -match '^\d[\d.\s]*,\d\d\s*\u20AC$') { $prix = $nom -replace '[^\d,]', '' }
+        elseif ($nom -eq 'Edit' -and $genre -eq [System.Windows.Automation.ControlType]::Group) {
+          $n++
+          if ($n -eq [int]$numero) { if ($prix -ne $prixVoulu) { break }; $trouve = $true }
+        }
+      }
+      [Console]::Out.WriteLine($reponse)
+      continue
+    }
+    if ($commande -match '^(formulaire|prix|valider)$') {
+      # fenetre « Edit ... » du site : la lire, y mettre un prix, ou l'enregistrer
+      $m = $p[0].FindFirst($tout, (New-Object System.Windows.Automation.PropertyCondition($A::AutomationIdProperty, 'modal')))
+      if (-not $m) { [Console]::Out.WriteLine('ferme'); continue }
+      $titre = ''; $prix = @(); $mot = @(); $listes = @(); $envoi = @()
+      foreach ($e in $m.FindAll($tout, [System.Windows.Automation.Condition]::TrueCondition)) {
+        $c = $e.Current; $genre = $c.ControlType.ProgrammaticName.Substring(12)
+        if (-not $titre -and $c.Name -match '^\s*Edit ') { $titre = $c.Name }
+        if ($genre -eq 'Edit') { if ($c.Name -match '^(0[.,]00|Price)$') { $prix += $e } elseif ($c.Name -eq 'Comments') { $mot += $e } }
+        elseif ($genre -eq 'ComboBox') { $listes += $e }
+        elseif ($genre -eq 'Button' -and $c.Name.Trim() -eq 'Edit article') { $envoi += $e }
+      }
+      if ($prix.Count -ne 1 -or $listes.Count -ne 3 -or $envoi.Count -ne 1) {
+        [Console]::Out.WriteLine('inconnu' + $FS + "prix $($prix.Count), listes $($listes.Count), boutons $($envoi.Count)"); continue
+      }
+      $lirePrix = { [string]$prix[0].GetCurrentPropertyValue($Valeur::ValueProperty) }
+      if ($commande -eq 'prix') { $prix[0].GetCurrentPattern($Valeur::Pattern).SetValue($numero) }
+      if ($commande -eq 'valider') {
+        if ((& $lirePrix) -ne $numero -or -not $envoi[0].Current.IsEnabled) { [Console]::Out.WriteLine('non'); continue }
+        $envoi[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        [Console]::Out.WriteLine('ok'); continue
+      }
+      $champs = @($titre, (& $lirePrix)) + @($listes | ForEach-Object { [string]$_.GetCurrentPropertyValue($Valeur::ValueProperty) }) + @($(if ($mot.Count) { [string]$mot[0].GetCurrentPropertyValue($Valeur::ValueProperty) } else { '' }))
+      [Console]::Out.WriteLine('formulaire' + $FS + (($champs | ForEach-Object { $_ -replace '[\r\n\x1E\x1F]+', ' ' }) -join $FS))
+      continue
+    }
     $b = $p[0].FindFirst($tout, $bouton)
     if ($commande -eq 'plus') {
       if ($b -and $b.Current.IsEnabled) {
@@ -1184,6 +1240,26 @@ class Windows:
         reponse = self.lecteur.demander(f"panier {hwnd} {numero} {prix:.2f}".replace(".", ","), vendeur)
         return None if reponse is None else reponse == "ok"
 
+    def ouvrir_modification(self, hwnd, numero, prix):
+        """Clique sur le n° numero des boutons « Edit » de la page, si l'offre est bien à ce prix. None si on ne sait pas."""
+        reponse = self.lecteur.demander(f"stylo {hwnd} {numero}", f"{prix:.2f}".replace(".", ","))
+        return None if reponse is None else reponse == "ok"
+
+    def formulaire(self, hwnd, prix=None):
+        """
+        Fenêtre « Edit … » du site, après y avoir mis ce prix s'il est donné : {titre, prix, etat, langue, quantite,
+        commentaire}, "ferme" si elle n'est pas là, "inconnu" si elle ne ressemble pas à celle attendue, ou None.
+        """
+        reponse = self.lecteur.demander("formulaire" if prix is None else "prix", hwnd if prix is None else f"{hwnd} {prix:.2f}")
+        if not reponse or not reponse.startswith("formulaire\x1f"):
+            return reponse and reponse.split("\x1f")[0]
+        return dict(zip(("titre", "prix", "etat", "langue", "quantite", "commentaire"), reponse.split("\x1f")[1:]))
+
+    def valider_formulaire(self, hwnd, prix):
+        """Enregistre la modification, si ce prix est toujours dans le champ. None si on ne sait pas."""
+        reponse = self.lecteur.demander("valider", f"{hwnd} {prix:.2f}")
+        return None if reponse is None else reponse == "ok"
+
     def fermer(self):
         self.lecteur.fermer()
 
@@ -1294,11 +1370,11 @@ class Automate:
         return bool(titre) and not re.search(r"log ?in|sign ?up|connexion", titre) and (
             time.monotonic() - self.depuis > STABILITE) and (not mots or mots[0] in titre)
 
-    def derouler(self, s, lettre, pause):
+    def derouler(self, s, lettre, pause, assez=None):
         """
         Clique sur « afficher plus » jusqu'à ce que tout soit lu, ou que la suite soit trop chère (lettre).
         pause() est appelée entre deux lectures. Renvoie (lignes, écartées, complet, clics) ; None si la
-        fiche n'est pas lisible.
+        fiche n'est pas lisible. assez(lignes, prix) remplace la limite de prix, et garde les offres de tous les pays.
         """
         if self.aveugle:
             return None
@@ -1309,7 +1385,7 @@ class Automate:
             fiche = self.lire()
             maintenant = time.monotonic()
             if fiche and s.chemin in unquote(fiche[0]) and not deconnecte(fiche[2]):
-                offres, self.reste = analyser_jetons(fiche[2], s), fiche[1]
+                offres, self.reste = analyser_jetons(fiche[2], s, bool(assez)), fiche[1]
                 nombre = len(offres[2])
                 if nombre < vues:              # page rafraîchie : on repart de zéro
                     attendues, sans_effet = 1, 0
@@ -1317,7 +1393,7 @@ class Automate:
                     vues, depuis = nombre, maintenant
                 stable = maintenant - depuis
                 if nombre >= attendues:
-                    if lettre is not None and assez_lu(offres[0], offres[2], s, lettre):
+                    if assez(offres[0], offres[2]) if assez else lettre is not None and assez_lu(offres[0], offres[2], s, lettre):
                         return (*offres[:2], True, clics)
                     if fiche[1]:
                         if clics >= CLICS_MAX:

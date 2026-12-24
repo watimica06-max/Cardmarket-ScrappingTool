@@ -1,35 +1,94 @@
 # Cockpit cartes
 
-Outil local pour préparer ses achats de cartes Pokémon sur Cardmarket : relever les offres de ses listes Wants, calculer le panier le moins cher port compris et repérer les bonnes affaires.
+Un cockpit local pour acheter et vendre ses cartes Pokémon au bon prix sur Cardmarket.
 
-Tout tourne sur ton PC. Le cockpit s'ouvre dans le navigateur, mais son serveur n'écoute que sur `127.0.0.1`.
+Il relève les offres de tes listes Wants, calcule le panier le moins cher port compris, repère les bonnes affaires et tient à jour les prix de tes propres ventes. Tout tourne sur ton PC : la page s'ouvre dans ton navigateur, et son serveur n'écoute que sur `127.0.0.1`.
+
+![Colis à prendre : les commandes qui valent le coup, port compris](docs/images/colis.png)
+
+*Les captures montrent des données inventées.*
+
+## Ce qu'il fait
+
+**Pour acheter**
+
+- **Panier** : l'achat le moins cher pour les cartes choisies, en répartissant les vendeurs et les frais de port.
+- **Colis à prendre** : les commandes qui valent le coup aujourd'hui, et un prix cible pour les cartes à attendre.
+- **Bonnes affaires** : les prix qui décrochent du marché, et un avis sur les autres cartes du même vendeur.
+- **Nouveautés** : ce qui a changé entre deux relevés, et l'historique des prix de chaque carte.
+
+**Pour vendre**
+
+- **Mes ventes** : compare chacune de tes offres au marché, conseille un prix et le modifie sur le site.
+
+**Pour régler**
+
+- **Listes et relevé** : tes listes Wants et la lecture des offres, en arrière-plan après la première carte.
+- **Vendeurs** et **Frais de port** : les nouveaux vendeurs et la grille des tarifs.
 
 ## Installation
 
-Il faut Windows et Python 3.12.
+Il faut Windows, Python 3.12 et un navigateur connecté à ton compte Cardmarket. Le programme est testé avec Edge.
 
 ```powershell
 git clone https://github.com/watimica06-max/Cardmarket-ScrappingTool.git
 ```
 
 ```powershell
+cd Cardmarket-ScrappingTool
+```
+
+```powershell
 python -m pip install -r requirements.txt
 ```
 
-La seconde commande se lance dans le dossier du projet. Double-clique ensuite sur `Cardmarket.bat`.
+Double-clique ensuite sur `Cardmarket.bat`. Sans Git, utilise le bouton **Code** puis **Download ZIP**.
 
-## Utilisation
+## Premier achat
 
-1. **Listes et relevé** : ajoute le lien d'une ou plusieurs listes Wants, puis lance le relevé. Cardmarket s'ouvre dans ton navigateur ; connecte-toi si besoin. Reste devant l'écran pour la première carte ; la suite se fait en arrière-plan, et une notification te prévient s'il faut revenir.
-2. **Panier** : choisis les cartes et le mode de suivi. Le calcul donne l'achat le moins cher, frais de port compris.
-3. **Colis à prendre** : choisit les colis qui valent le coup aujourd'hui, port compris, et donne un prix cible aux cartes à attendre.
-4. **Nouveautés** : ce qui a changé entre deux relevés (affaires apparues, prix baissés, offres parties) et l'historique des prix de chaque carte.
-5. **Bonnes affaires** : cherche les prix qui décrochent du marché, compare les vendeurs d'une carte et donne un avis sur leurs autres cartes.
-6. **Vendeurs** et **Frais de port** : corrige les nouveaux vendeurs et la grille des tarifs.
+1. Dans **Listes et relevé**, colle le lien d'une liste Wants, coche-la et clique sur **Mettre à jour**.
+2. Cardmarket s'ouvre. Connecte-toi si besoin et reste devant l'écran pour la première carte.
+3. Une notification te dit quand tu peux faire autre chose. Une autre te rappelle si une page bloque.
+4. Ouvre **Panier** pour acheter une liste précise, ou **Colis à prendre** pour partir des bons plans.
 
-Après une photo ou un message du vendeur, le menu « Corriger » écarte une offre, rectifie son état ou le confirme. La correction vaut dans tous les modules et reste après un nouveau relevé.
+![Panier : le total le moins cher selon le mode de suivi](docs/images/panier.png)
 
-Le cockpit peut ajouter les cartes choisies au panier Cardmarket. Il ne passe jamais la commande.
+Le cockpit peut ajouter les cartes à ton panier Cardmarket. Il ne passe jamais la commande.
+
+Si une photo ou un message du vendeur change la donne, le menu **Corriger** écarte l'offre ou rectifie son état. La correction vaut partout et reste après un nouveau relevé.
+
+![Nouveautés : les affaires apparues depuis le relevé précédent](docs/images/nouveautes.png)
+
+## Aligner ses prix de vente
+
+1. Dans **Mes ventes**, clique sur **Mettre à jour** : le cockpit lit tes offres, puis la page de chaque carte.
+2. Choisis les cartes à aligner : prix, extension, état, langue, rareté, Reverse.
+3. Choisis le prix visé et les garde-fous. Une forte baisse ou une forte hausse passe dans **À vérifier**.
+4. Coche une seule carte et lance **Essai sans enregistrer** : le formulaire est rempli, mais pas validé.
+5. Si le résultat te convient, clique sur **Modifier** et vérifie cette carte sur le site avant de continuer.
+
+![Mes ventes : prix conseillés et garde-fous](docs/images/ventes.png)
+
+Une offre est comparée à la même carte, dans la même langue et dans le même état ou mieux. Tu peux exclure une carte, lui fixer un prix minimum ou corriger le prix conseillé à la main. **Tout faire, prix compris** se débloque après une première modification réussie.
+
+Ce module est récent : commence par des cartes peu chères.
+
+## Tes données
+
+Le dossier `Panier` est créé au premier lancement. Il contient tes listes, les offres, les vendeurs, l'historique et tes réglages. Git l'ignore : il reste sur ton PC. Le programme ne demande jamais ton mot de passe, tu te connectes toi-même sur le site.
+
+Pour ne jamais voir un vendeur, ou ton propre compte, écris son pseudo dans `Panier/vendeurs_exclus.txt`, un par ligne.
+
+## En cas de souci
+
+| Problème | Solution |
+|---|---|
+| La fenêtre signale un module manquant | Relance `python -m pip install -r requirements.txt` |
+| Le relevé est en pause | Règle la page dans le navigateur, puis clique sur **Reprendre** |
+| La lecture automatique échoue | Coche **Faire Ctrl+S moi-même** dans **Listes et relevé** |
+| Le cockpit ne répond plus | Relance `Cardmarket.bat` |
+
+Le relevé s'appuie sur la mise en page de Cardmarket : si le site change, il peut falloir adapter `1_scrap_listings.py`.
 
 ## Fichiers
 
@@ -39,6 +98,9 @@ Le cockpit peut ajouter les cartes choisies au panier Cardmarket. Il ne passe ja
 | `cockpit.py` | Serveur local |
 | `cockpit.html` | Page du cockpit |
 | `1_scrap_listings.py` | Relevé des offres et remplissage du panier Cardmarket |
-| `2_optimiser_panier.py` | Calcul du panier et des bonnes affaires |
+| `2_optimiser_panier.py` | Calcul du panier, des colis et des bonnes affaires |
+| `3_ventes.py` | Lecture de tes offres, prix conseillés et modification sur le site |
 
-Le dossier `Panier` est créé au premier lancement. Il contient tes données (listes, offres, vendeurs, grille de port) et n'est pas envoyé sur Git. Pour ne jamais voir un vendeur, ou ton propre compte, écris son pseudo dans `Panier/vendeurs_exclus.txt`, un par ligne.
+---
+
+Projet personnel, sans lien avec Cardmarket, Nintendo ou The Pokémon Company.
