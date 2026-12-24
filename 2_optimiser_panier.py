@@ -985,6 +985,7 @@ def colis(config, reglages, limite_s=30):
             "envoi": envoi, "port": port, "prix": round(prix, 2), "valeur": round(valeur, 2), "gain": round(valeur - prix - port, 2),
             "lignes": [_ligne_colis(cartes, o, cle, v, vraie, q) for o, cle, v, vraie, q in sorted(lignes, key=lambda x: x[0].prix - x[2])]})
     for c in gardes + resultat:
+        c["tranches"] = tranches(frais, c["nom"])                      # pour recalculer le port dans la page
         for x in c["lignes"]:
             x["ailleurs"] = [[p.prix, p.etat, p.reverse] for p in groupes[x["cle"]] if p.vendeur != c["nom"]][:4]
             e = evolution(SimpleNamespace(vendeur=c["nom"], **{k: x[k] for k in ("etat", "langue", "reverse", "prix", "verif")}), x["lien"], historique)

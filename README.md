@@ -12,7 +12,7 @@ Il relève les offres de tes listes Wants, calcule le panier le moins cher port 
 
 **Pour acheter**
 
-- **Panier** : l'achat le moins cher pour les cartes choisies, en répartissant les vendeurs et les frais de port.
+- **Panier d'une liste** : l'achat le moins cher pour les cartes choisies, en répartissant les vendeurs et les frais de port.
 - **Colis à prendre** : les commandes qui valent le coup aujourd'hui, et un prix cible pour les cartes à attendre.
 - **Bonnes affaires** : les prix qui décrochent du marché, et un avis sur les autres cartes du même vendeur.
 - **Nouveautés** : ce qui a changé entre deux relevés, et l'historique des prix de chaque carte.
@@ -24,7 +24,7 @@ Il relève les offres de tes listes Wants, calcule le panier le moins cher port 
 **Pour régler**
 
 - **Listes et relevé** : tes listes Wants et la lecture des offres, en arrière-plan après la première carte.
-- **Vendeurs** et **Frais de port** : les nouveaux vendeurs et la grille des tarifs.
+- **Vendeurs et port** : les nouveaux vendeurs et la grille des tarifs.
 
 ## Installation
 
@@ -46,10 +46,10 @@ Double-clique ensuite sur `Cardmarket.bat`. Sans Git, utilise le bouton **Code**
 
 ## Premier achat
 
-1. Dans **Listes et relevé**, colle le lien d'une liste Wants, coche-la et clique sur **Mettre à jour**.
+1. Dans **Listes et relevé**, colle le lien d'une liste Wants, coche-la, choisis **Mettre à jour** et clique sur **Lancer le relevé**.
 2. Cardmarket s'ouvre. Connecte-toi si besoin et reste devant l'écran pour la première carte.
 3. Une notification te dit quand tu peux faire autre chose. Une autre te rappelle si une page bloque.
-4. Ouvre **Panier** pour acheter une liste précise, ou **Colis à prendre** pour partir des bons plans.
+4. Ouvre **Colis à prendre** pour partir des bons plans, ou **Panier d'une liste** pour acheter une liste précise.
 
 ![Panier : le total le moins cher selon le mode de suivi](docs/images/panier.png)
 
@@ -58,6 +58,8 @@ Le cockpit peut ajouter les cartes à ton panier Cardmarket. Il ne passe jamais 
 Si une photo ou un message du vendeur change la donne, le menu **Corriger** écarte l'offre ou rectifie son état. La correction vaut partout et reste après un nouveau relevé.
 
 ![Nouveautés : les affaires apparues depuis le relevé précédent](docs/images/nouveautes.png)
+
+Sur chaque écran, le titre donne le résultat et **Mes règles** résume les réglages en cours : **Modifier** les ouvre. Clique sur une carte pour voir son détail à droite. La ligne de points place son prix parmi les autres offres, de la moins chère à la plus chère.
 
 ## Aligner ses prix de vente
 
@@ -69,7 +71,7 @@ Si une photo ou un message du vendeur change la donne, le menu **Corriger** éca
 
 ![Mes ventes : prix conseillés et garde-fous](docs/images/ventes.png)
 
-Une offre est comparée à la même carte, dans la même langue et dans le même état ou mieux. Tu peux exclure une carte, lui fixer un prix minimum ou corriger le prix conseillé à la main. **Tout faire, prix compris** se débloque après une première modification réussie.
+Une offre est comparée à la même carte, dans la même langue et dans le même état ou mieux. Tu peux exclure une carte, lui fixer un prix minimum ou corriger le prix conseillé à la main. **Tout faire, prix compris**, dans **Autres actions**, se débloque après une première modification réussie.
 
 Ce module est récent : commence par des cartes peu chères.
 
@@ -103,4 +105,4 @@ Le relevé s'appuie sur la mise en page de Cardmarket : si le site change, il pe
 
 ---
 
-Projet personnel, sans lien avec Cardmarket, Nintendo ou The Pokémon Company.
+Sous [licence MIT](LICENSE). Projet personnel, sans lien avec Cardmarket, Nintendo ou The Pokémon Company.

@@ -6,347 +6,402 @@
 <!-- Ne pas écrire « Card market » en un mot dans le titre : l'automate du relevé fermerait cet onglet. -->
 <title>Cockpit cartes</title>
 <style>
-:root{color-scheme:light dark;--fond:#f3f5f4;--carte:#fff;--texte:#17211d;--doux:#5b6963;--trait:#d8dfdb;
- --accent:#0f6b4f;--sur-accent:#fff;--pale:#e3f1eb;--alerte:#fff4d6;--alerte-trait:#e2c476;--erreur:#a8261c}
-@media(prefers-color-scheme:dark){:root{--fond:#121715;--carte:#1b2220;--texte:#e7eeea;--doux:#9caba4;--trait:#313b37;
- --accent:#5cc9a0;--sur-accent:#0c1713;--pale:#1f3a30;--alerte:#3a3118;--alerte-trait:#6d5a24;--erreur:#ff9a8f}}
+:root{color-scheme:light dark;--fond:#eef1f7;--carte:#fff;--texte:#16203a;--doux:#505b78;--trait:#e3e7f0;--bord:#b9c2d8;--champ:#8f9ab6;
+ --accent:#2342c0;--sur-accent:#fff;--pale:#dfe5f2;--choisi:#eef2ff;--gris:#f3f5fa;--nuit:#16203a;--nuit-doux:#aab5d3;--jaune:#ffd23f;--sur-jaune:#16203a;
+ --point:#8f9ab6;--contour:#16203a;--alerte:#fff0dc;--alerte-trait:#e0a860;--baisse:#a63c00;--erreur:#a8261c;--menu:224px}
+@media(prefers-color-scheme:dark){:root{--fond:#10172a;--carte:#1a2440;--texte:#e9edf7;--doux:#a9b4d0;--trait:#2b3759;--bord:#465379;--champ:#7280a8;
+ --accent:#9db1ff;--sur-accent:#10172a;--pale:#2a3658;--choisi:#243159;--gris:#222d4c;--nuit:#0a0f1d;--point:#8492ba;--contour:#e9edf7;
+ --alerte:#40301a;--alerte-trait:#8a6430;--baisse:#ffb38a;--erreur:#ff9a8f}}
 *{box-sizing:border-box}
-body{margin:0;font:15px/1.45 "Segoe UI",system-ui,sans-serif;background:var(--fond);color:var(--texte)}
-h1{font-size:1.05rem;margin:0}h2{font-size:1.05rem;margin:0 0 .75rem}h3{font-size:1rem;margin:0}
+body{margin:0;font:15px/1.4 Figtree,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;background:var(--fond);color:var(--texte);display:flex;align-items:flex-start}
+h1,h2,h3,.titre,.total{font-family:"Bricolage Grotesque","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;font-weight:700;margin:0;line-height:1.15}
+h1{font-size:2rem}h2{font-size:1.25rem}h3{font-size:1.25rem}h4{font-size:.94rem;margin:0}
 a{color:var(--accent)}p{margin:.25rem 0}
-.doux{color:var(--doux)}.petit{font-size:.86rem}.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
-header{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;gap:.5rem 1.25rem;align-items:center;
- padding:.6rem 1.25rem;background:var(--carte);border-bottom:1px solid var(--trait)}
-nav{display:flex;flex-wrap:wrap;gap:.25rem;flex:1}
+.doux{color:var(--doux)}.petit{font-size:.87rem}.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.erreur{color:var(--erreur)}.fort-prix{font-weight:700;font-size:1.1rem}
 button,input,select{font:inherit;color:inherit}
-button{cursor:pointer;border:1px solid var(--trait);background:var(--carte);border-radius:7px;padding:.4rem .8rem}
+button,.bouton{cursor:pointer;min-height:44px;border:1px solid var(--bord);background:var(--carte);color:var(--texte);border-radius:8px;padding:.4rem 1rem;font-weight:600}
 button:hover:not(:disabled){border-color:var(--accent)}button:disabled{opacity:.5;cursor:default}
-button.fort{background:var(--accent);border-color:var(--accent);color:var(--sur-accent);font-weight:600}
-button.lien{border:0;background:none;padding:.1rem .2rem;color:var(--accent);text-decoration:underline}
-nav button{border-color:transparent}nav button[aria-current=page]{background:var(--pale);font-weight:600}
-:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-input[type=text],input[type=number],input[type=search],select{border:1px solid var(--trait);border-radius:7px;
- background:var(--fond);padding:.4rem .6rem;min-width:0}
-input[type=checkbox],input[type=radio]{accent-color:var(--accent);width:1.05rem;height:1.05rem;flex:none;margin:0}
-main{max-width:1280px;margin:0 auto;padding:1.25rem}
+button.fort{background:var(--accent);border-color:var(--accent);color:var(--sur-accent);font-weight:700}
+button.jaune{background:var(--jaune);border-color:var(--jaune);color:var(--sur-jaune);font-weight:700}
+button.lien{border:0;background:none;padding:.1rem .2rem;min-height:28px;color:var(--accent);text-decoration:underline;font-weight:500}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+input[type=text],input[type=number],input[type=search],select{border:1px solid var(--champ);border-radius:8px;background:var(--carte);padding:.4rem .7rem;min-width:0;min-height:44px}
+input[type=checkbox],input[type=radio]{accent-color:var(--accent);width:22px;height:22px;flex:none;margin:0;vertical-align:middle}
 [hidden]{display:none!important}
-.bloc{background:var(--carte);border:1px solid var(--trait);border-radius:10px;padding:1rem;margin-bottom:1rem}
+
+.menu{position:sticky;top:0;width:var(--menu);height:100vh;flex:none;overflow:auto;background:var(--nuit);color:#fff;padding:1.5rem 1rem;display:flex;flex-direction:column;gap:1.5rem}
+.menu .titre{font-size:1.3rem;padding:0 .75rem}
+nav{display:flex;flex-direction:column;gap:.25rem}
+nav span{font-size:.87rem;color:var(--nuit-doux);padding:1.1rem .75rem .2rem}nav span:first-child{padding-top:0}
+nav button{border-color:transparent;background:none;color:#fff;text-align:left;padding:0 .75rem;font-weight:400}
+nav button:hover:not(:disabled){border-color:var(--nuit-doux)}
+nav button[aria-current=page]{background:var(--jaune);color:var(--sur-jaune);font-weight:700}
+.menu :focus-visible,.nuit :focus-visible{outline-color:var(--jaune)}
+.menu .bas{margin-top:auto;display:grid;gap:.6rem}.menu .bas button{background:none;color:#fff;border-color:#46527a}
+#voyant{color:var(--nuit-doux);padding:0 .75rem}#voyant.erreur{color:#ff9a8f}
+main{flex:1;min-width:0;max-width:1500px;padding:1.75rem 2rem 2.5rem;display:grid;gap:1.25rem;grid-template-columns:minmax(0,1fr)}
+section{display:grid;gap:1.25rem;grid-template-columns:minmax(0,1fr)}
+.entete{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem 1.5rem}
 .rang{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center}.pousse{margin-left:auto}
-.rang label,.choix label{display:flex;gap:.5rem;align-items:center}
-.deux{display:grid;grid-template-columns:320px minmax(0,1fr);gap:1rem;align-items:start}
-.liste{list-style:none;margin:.6rem 0 0;padding:0;max-height:65vh;overflow:auto}
-.liste label{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.6rem;align-items:center;
- padding:.4rem .25rem;border-top:1px solid var(--trait);cursor:pointer}
-.modes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem}
-.modes button{text-align:left;padding:.75rem;display:flex;flex-direction:column;gap:.15rem}
-.modes button[aria-pressed=true]{border-color:var(--accent);background:var(--pale);box-shadow:inset 0 0 0 1px var(--accent)}
-.modes strong{font-size:1.35rem;font-variant-numeric:tabular-nums}
-.total{font-size:1.9rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15}
-table{width:100%;border-collapse:collapse}th{text-align:left;font-size:.82rem;color:var(--doux);font-weight:600}
-td,th{padding:.4rem .5rem;border-top:1px solid var(--trait)}thead th{border-top:0}
-.defile{overflow-x:auto}
-tr.fait td{opacity:.5;text-decoration:line-through}
-.puce{display:inline-block;border-radius:99px;padding:.05rem .55rem;font-size:.8rem;background:var(--pale)}
-.puce.attention{background:var(--alerte);border:1px solid var(--alerte-trait)}
-.alertes{background:var(--alerte);border-color:var(--alerte-trait)}.alertes ul{margin:.3rem 0 0;padding-left:1.2rem}
-.erreur{color:var(--erreur)}
-.choix{display:grid;gap:.6rem;margin:.5rem 0 1rem}.choix input[type=text]{flex:1}
-pre{margin:.75rem 0 0;max-height:45vh;overflow:auto;background:var(--fond);border:1px solid var(--trait);border-radius:7px;
- padding:.75rem;font:13px/1.5 Consolas,monospace;white-space:pre-wrap}
-progress{width:100%;height:.7rem;accent-color:var(--accent)}
-#message{position:fixed;right:1rem;bottom:1rem;max-width:26rem;background:var(--texte);color:var(--fond);
- padding:.7rem 1rem;border-radius:8px;z-index:5}
+.rang label,.choix label{display:flex;gap:.6rem;align-items:center}
+.regles{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}.regles>.doux{margin-right:.25rem}.puces{display:contents}
+.regle{padding:.4rem .75rem;border-radius:8px;background:var(--pale)}
+.regles>button{border:0;background:none;color:var(--accent);font-weight:700;padding:0 .75rem}
+.bloc{background:var(--carte);border-radius:12px;padding:1.25rem;min-width:0}
+.bloc>h2{margin-bottom:.6rem}
+.bloc.table{padding:0;overflow:clip}.bloc.table>.haut{padding:1.1rem 1.25rem .6rem}.bloc.table>.bas{padding:.75rem 1.25rem 1rem;border-top:1px solid var(--trait)}
+.champs{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:1rem;align-items:end}
+.champs label:not(.case){display:grid;gap:.35rem}.champs input[type=number],.champs select{width:100%}.case{display:flex;gap:.6rem;align-items:center;min-height:44px}
+.champs+*,.champs+h2{margin-top:1.1rem}
+.deux{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:1.5rem;align-items:start}
+.deux:has(#detail-affaires[hidden]){grid-template-columns:minmax(0,1fr) 250px}#zone-affaires>.bloc .raison{min-width:10rem}
+.pile{display:grid;gap:1.25rem;min-width:0;grid-template-columns:minmax(0,1fr)}
+.cote{position:sticky;top:1rem;max-height:calc(100vh - 2rem);overflow:auto;display:grid;gap:1.25rem}
+.liste{list-style:none;margin:.4rem 0 0;padding:0}
+.liste label{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.75rem;align-items:center;min-height:48px;padding:.3rem 0;border-top:1px solid var(--trait);cursor:pointer}
+.actives{display:grid}.actives label{display:flex;gap:.75rem;align-items:center;min-height:40px}
+.modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.75rem}
+.modes button{text-align:left;padding:.85rem 1rem;display:flex;flex-direction:column;gap:.15rem;border:2px solid var(--carte)}
+.modes button span{font-weight:400}.modes button span:first-child{font-weight:600}
+.modes button[aria-pressed=true]{border-color:var(--accent);background:var(--choisi)}
+.modes strong{font-size:1.4rem;font-variant-numeric:tabular-nums}
+.total{font-size:1.5rem;font-variant-numeric:tabular-nums}
+.nuit{background:var(--nuit);color:#fff;border-radius:12px;padding:1rem 1.25rem;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem 1.25rem}
+.nuit .doux{color:#cdd5e6}.nuit button:not(.jaune){background:none;color:#fff;border-color:var(--point)}.nuit a{color:#fff}
+@media(prefers-color-scheme:dark){.nuit{border:1px solid var(--trait)}}
+#suivi-releve{display:grid;gap:.8rem;grid-template-columns:minmax(0,1fr);justify-content:stretch;align-items:stretch}#suivi-releve .rang{justify-content:space-between}
+#blocage{background:var(--jaune);color:var(--sur-jaune);border-radius:8px;padding:.7rem 1rem}
+#suivi-releve #blocage button,#suivi-releve #connexion button{background:var(--carte);color:var(--texte)}
+table{width:100%;border-collapse:collapse}th{text-align:left;font-size:.87rem;color:var(--doux);font-weight:500}
+td,th{padding:.5rem;border-top:1px solid var(--trait)}thead th{border-top:0}
+.table td:first-child,.table th:first-child{padding-left:1.25rem}.table td:last-child,.table th:last-child{padding-right:1.25rem}
+.defile{overflow-x:auto}td.coche{width:2.9rem;padding-right:0}
+tr.fait td{opacity:.55}tr.hors td:not(.coche){opacity:.5}
+tr.choisi td{background:var(--choisi)}
+button.nom{display:flex;flex-direction:column;justify-content:center;align-items:flex-start;width:100%;padding:0;border:0;background:none;text-align:left;font-weight:400}
+button.nom strong{font-weight:700}button.nom:hover strong{color:var(--accent);text-decoration:underline}
+button.nom .ligne{display:flex;flex-wrap:wrap;gap:.2rem .4rem;align-items:center}
+.puce{display:inline-block;border-radius:6px;padding:.08rem .5rem;font-size:.82rem;background:var(--pale);color:var(--texte)}
+.puce.attention{background:var(--alerte);box-shadow:inset 0 0 0 1px var(--alerte-trait)}
+.puce.avis{font-weight:600}.puce.avis.oui{background:var(--accent);color:var(--sur-accent)}.puce.avis.non{background:none;box-shadow:inset 0 0 0 1px var(--bord);color:var(--doux)}
+.alertes{background:var(--alerte);box-shadow:inset 0 0 0 1px var(--alerte-trait)}.alertes ul{margin:.3rem 0 0;padding-left:1.2rem}
+.frise{position:relative;height:20px;min-width:9rem;margin-right:1rem}
+.frise::before{content:"";position:absolute;left:0;right:0;top:9px;height:2px;background:var(--bord)}
+.frise i{position:absolute;top:5px;width:10px;height:10px;border-radius:50%;background:var(--point);margin-left:3px}
+.frise .moi,.frise .avant{top:2px;width:16px;height:16px;margin-left:0;background:var(--jaune);border:3px solid var(--contour)}.frise .avant{background:var(--carte)}
+@media(prefers-color-scheme:dark){.frise .moi{border-color:#0a0f1d;box-shadow:0 0 0 1px var(--jaune)}}
+.rond{display:inline-block;width:16px;height:16px;border-radius:50%;border:3px solid var(--contour);vertical-align:-3px;margin-right:.4rem}.rond.j{background:var(--jaune)}.rond.p{width:10px;height:10px;border:0;background:var(--point);vertical-align:0}
+.detail{display:grid;gap:1.1rem;grid-template-columns:minmax(0,1fr)}.detail h2{font-size:1.4rem}.detail h2 a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px}
+.prix{background:var(--jaune);color:var(--sur-jaune);border-radius:8px;padding:.85rem 1rem}.prix strong{display:block;font-size:1.9rem;line-height:1.1}
+.offres{display:grid;gap:.4rem}.offres div{display:flex;justify-content:space-between;gap:.6rem;padding:.42rem .65rem;border-radius:6px;background:var(--gris);font-variant-numeric:tabular-nums}
+.offres .moi{background:var(--jaune);color:var(--sur-jaune);font-weight:700}
+.actions{display:grid;gap:.5rem}.actions select,.actions button{width:100%;max-width:none}.actions button.lien{width:auto;justify-self:start}
+.raison{min-width:11rem}.raison strong{color:var(--accent)}.raison.vide strong{color:inherit}.autres{min-width:9.5rem}td.carte{min-width:11rem}
+.baisse{color:var(--baisse)!important}.hausse{color:var(--accent)!important}
+.onglets{gap:.25rem}.onglets button{border-color:transparent;background:none;padding:0 .9rem}.onglets button[aria-pressed=true]{background:var(--nuit);color:#fff}
+@media(prefers-color-scheme:dark){.onglets button[aria-pressed=true]{background:var(--texte);color:var(--fond)}}
+.segment{display:flex;flex-wrap:wrap;gap:.25rem}.segment button{padding:0 .8rem}.segment button[aria-pressed=true]{border:2px solid var(--accent);background:var(--choisi)}
+.lances{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:.75rem;margin:1rem 0}
+.lances button{display:grid;gap:.25rem;text-align:left;padding:1rem;border:2px solid var(--pale)}.lances strong{font-size:1.1rem}.lances span{font-weight:400;color:var(--doux)}
+.lances button[aria-pressed=true]{border-color:var(--accent);background:var(--choisi)}
+pre{margin:.5rem 0 0;max-height:40vh;overflow:auto;background:#0a0f1d;color:#e9edf7;border-radius:8px;padding:.75rem;font:13px/1.5 Consolas,monospace;white-space:pre-wrap}
+progress{appearance:none;width:100%;height:10px;border:0;border-radius:5px;background:#3a4668;overflow:hidden}
+progress::-webkit-progress-bar{background:#3a4668}progress::-webkit-progress-value{background:var(--jaune)}progress::-moz-progress-bar{background:var(--jaune)}
+#message{position:fixed;right:1rem;bottom:1rem;max-width:26rem;background:var(--texte);color:var(--fond);padding:.8rem 1.1rem;border-radius:8px;z-index:5}
 .fige{opacity:.55}
-.actives{display:grid;gap:.4rem;margin:.6rem 0;padding-bottom:.75rem;border-bottom:1px solid var(--trait)}
-.actives label{display:flex;gap:.5rem;align-items:center}
-tr.ajout td{background:var(--pale)}
-.affaires{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:1rem;align-items:start}
-main:has(#vue-affaires:not([hidden])),main:has(#vue-ventes:not([hidden])){max-width:1600px}
-#zone-ventes td{padding:.4rem}#zone-ventes td.nom{min-width:11rem}#zone-ventes input[type=number]{width:5.5rem;text-align:right;padding:.2rem .4rem}
-#zone-ventes .baisse{color:var(--erreur)}#zone-ventes .hausse{color:var(--accent)}
-#zone-affaires .puce{white-space:nowrap}.choix .reglage{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.3rem 0 0 1.6rem}
-.raison,.autres{min-width:9.5rem}#zone-affaires td.nom{min-width:9.5rem}#zone-affaires td,#zone-affaires th{padding:.4rem}
-.affaires .cote{position:sticky;top:4.5rem;max-height:calc(100vh - 5.5rem);overflow:auto}
-.onglets button[aria-pressed=true]{background:var(--pale);border-color:var(--accent);font-weight:600}
-.multi{position:relative}.multi summary{list-style:none;cursor:pointer;border:1px solid var(--trait);border-radius:7px;background:var(--fond);padding:.4rem .6rem;max-width:15rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.multi summary::-webkit-details-marker{display:none}.multi summary::after{content:" ▾";color:var(--doux)}.multi.filtre summary{border-color:var(--accent);background:var(--pale)}
-.multi>div{position:absolute;z-index:1;left:0;top:calc(100% + .25rem);min-width:100%;width:max-content;max-width:min(18rem,80vw);max-height:20rem;overflow:auto;display:grid;gap:.45rem;padding:.7rem;
- background:var(--carte);border:1px solid var(--trait);border-radius:7px;box-shadow:0 6px 20px #0003}
-tr.planb td{border-top-style:dashed;background:var(--fond)}tr.planb td.nom{padding-left:1.2rem}
-.avis{font-weight:600}.avis.oui{background:var(--accent);color:var(--sur-accent)}.avis.non{background:none;border:1px solid var(--trait);color:var(--doux)}
-.bloc.garde{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
-select.corriger{max-width:8.5rem;padding:.2rem .4rem}
+.choix{display:grid;gap:.75rem;margin:.5rem 0 1.1rem}.choix .reglage{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.4rem 0 0 2.1rem}
+tr.ajout td{background:var(--choisi)}
+summary{cursor:pointer;min-height:28px}
+.multi{position:relative}.multi summary{list-style:none;border:1px solid var(--champ);border-radius:8px;background:var(--carte);padding:.65rem .8rem;min-height:44px;line-height:1.35;max-width:16rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.champs .multi summary{max-width:none}
+.multi summary::-webkit-details-marker{display:none}.multi summary::after{content:" ▾";color:var(--doux)}.multi.filtre summary{border-color:var(--accent);background:var(--choisi)}
+.multi>div{position:absolute;z-index:3;left:0;top:calc(100% + .25rem);min-width:100%;width:max-content;max-width:min(20rem,80vw);max-height:20rem;overflow:auto;display:grid;gap:.5rem;padding:.8rem;
+ background:var(--carte);border:1px solid var(--bord);border-radius:8px;box-shadow:0 8px 24px #0004}.multi.droite>div{left:auto;right:0}
+.multi>div label{display:flex;gap:.6rem;align-items:center}
+tr.planb td{border-top-style:dashed}tr.planb td.carte{padding-left:1.2rem}
+select.corriger{max-width:9.5rem;padding:.2rem .5rem;min-height:36px;border-color:var(--bord)}.actions select.corriger{max-width:none;min-height:44px;padding:.4rem .8rem;font-weight:600}
 .mot{font-style:italic;overflow-wrap:anywhere}
 .colis{border-top:1px solid var(--trait);padding:.6rem 0}.colis ul{list-style:none;margin:.3rem 0 0;padding:0}
 .colis li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:.5rem;align-items:center;padding:.2rem 0}
-.colis li.fait a{opacity:.5;text-decoration:line-through}
-@media(max-width:1150px){.affaires{grid-template-columns:minmax(0,1fr)}.affaires .cote{position:static;max-height:none}}
-@media(max-width:600px){nav{order:3;flex-basis:100%}nav button{padding:.4rem .5rem}main{padding:.75rem}td,th{padding:.4rem .3rem}}
-@media(max-width:900px){.deux{grid-template-columns:minmax(0,1fr)}.modes{grid-template-columns:repeat(2,minmax(0,1fr))}.liste{max-height:16rem}}
+.colis li.fait a{opacity:.55}
+#zone-ventes input[type=number]{width:6rem;text-align:right;font-weight:700;font-size:1.1rem;font-variant-numeric:tabular-nums}
+#s-actions{position:sticky;bottom:0;border-radius:0 0 12px 12px;z-index:1}
+#table-frais input[type=text],#table-frais input[type=number]{width:6.5rem;text-align:right}#table-frais td:first-child input{width:13rem;text-align:left}
+@media(max-width:1150px){.deux,.deux:has(#detail-affaires[hidden]){grid-template-columns:minmax(0,1fr)}.cote{position:static;max-height:none}}
+@media(max-width:820px){body{display:block}.menu{position:static;width:auto;height:auto;padding:.8rem 1rem;gap:.6rem}nav{flex-direction:row;overflow-x:auto}nav span{display:none}nav button{white-space:nowrap}
+ .menu .bas{display:flex;align-items:center;margin:0}main{padding:1.1rem 1rem}h1{font-size:1.6rem}}
 </style>
 </head>
 <body>
-<header>
-  <h1>Cockpit cartes</h1>
+<aside class="menu">
+  <div class="titre">Cockpit cartes</div>
   <nav id="nav" aria-label="Modules">
-    <button data-vue="panier">Panier</button>
+    <span>Acheter</span>
     <button data-vue="colis">Colis à prendre</button>
-    <button data-vue="nouveautes">Nouveautés</button>
+    <button data-vue="panier">Panier d'une liste</button>
     <button data-vue="affaires">Bonnes affaires</button>
-    <button data-vue="releve">Listes et relevé</button>
+    <button data-vue="nouveautes">Nouveautés</button>
+    <span>Vendre</span>
     <button data-vue="ventes">Mes ventes</button>
-    <button data-vue="vendeurs">Vendeurs</button>
-    <button data-vue="frais">Frais de port</button>
+    <span>Données</span>
+    <button data-vue="releve">Listes et relevé</button>
+    <button data-vue="vendeurs">Vendeurs et port</button>
   </nav>
-  <span id="voyant" class="petit doux" role="status"></span>
-  <button id="quitter">Quitter</button>
-</header>
+  <div class="bas"><span id="voyant" class="petit" role="status"></span><button id="quitter">Quitter</button></div>
+</aside>
 
 <main>
 <div id="perime" class="bloc alertes rang" hidden><span>Le programme a été mis à jour depuis l'ouverture du cockpit.</span><button class="fort" id="redemarrer">Redémarrer le cockpit</button></div>
-<div class="bloc" id="suivi-releve" hidden>
-  <div class="rang"><h2 style="margin:0" id="titre-releve">Relevé</h2><button id="stop" hidden>Arrêter</button><span class="pousse n" id="compte-releve"></span></div>
-  <div id="connexion" class="rang" style="margin:.75rem 0" hidden>
+<div class="nuit" id="suivi-releve" hidden>
+  <div class="rang"><div><h2 id="titre-releve">Relevé</h2><span class="doux" id="aide-releve"></span></div><button id="stop" hidden>Arrêter</button></div>
+  <div id="connexion" class="rang" hidden>
     <span>Connecte-toi dans l'onglet Cardmarket. Si rien ne se passe ensuite :</span>
-    <button class="fort" id="connecte">Je suis connecté</button>
+    <button id="connecte">Je suis connecté</button>
   </div>
-  <div id="blocage" class="rang alertes" style="margin:.75rem 0;padding:.7rem;border-radius:7px" role="alert" hidden>
+  <div id="blocage" class="rang" role="alert" hidden>
     <span style="flex:1 1 20rem"><strong>En pause : </strong><span id="blocage-texte"></span></span>
-    <button class="fort" id="reprendre">Reprendre</button>
+    <button id="reprendre">Reprendre</button>
   </div>
   <progress id="barre" max="1" value="0" aria-label="Avancement"></progress>
-  <pre id="journal" tabindex="0"></pre>
+  <div class="rang"><span id="etape-releve" class="doux petit"></span><span class="n pousse" id="compte-releve"></span></div>
+  <details id="detail-journal"><summary>Journal</summary><pre id="journal" tabindex="0"></pre></details>
 </div>
+<div id="zone-historique" hidden></div>
 
 <section id="vue-panier" hidden>
+  <div class="entete"><h1 id="h-panier">Panier d'une liste</h1><div class="rang"><span class="doux" data-fraicheur></span><button data-aller="releve">Mettre à jour</button></div></div>
   <div id="panier-vide" class="bloc" hidden>
     <h2>Aucune carte à acheter</h2>
     <p>Ajoute une liste et relève-la : ses cartes apparaîtront ici.</p>
     <button class="fort" data-aller="releve">Voir mes listes</button>
   </div>
-  <div id="panier-plein" class="deux">
-    <div class="bloc">
-      <h2 style="margin:0">Listes à acheter</h2>
-      <div id="actives" class="actives"></div>
-      <div class="rang"><h2 style="margin:0">Cartes à acheter</h2><span id="nb-cartes" class="doux petit pousse"></span></div>
-      <div class="rang" style="margin-top:.6rem">
-        <input type="search" id="filtre-cartes" placeholder="Filtrer" aria-label="Filtrer les cartes" style="flex:1">
-        <button class="lien" id="toutes">Toutes</button><button class="lien" id="aucune">Aucune</button>
+  <div id="panier-plein" class="pile">
+    <div class="regles"><span class="doux">Mes règles</span><span id="p-puces" class="puces"></span><button data-regles="p-reglages" aria-expanded="false">Modifier</button></div>
+    <div id="p-reglages" class="bloc" hidden>
+      <div class="champs">
+        <label>Nouveau vendeur, moins de (ventes) <input type="number" id="ventes-nouveau" min="0" max="1000"></label>
+        <label>Vendeurs maximum <input type="number" id="max-vendeurs" min="0" max="99" placeholder="Sans limite"></label>
+        <label class="case"><input type="checkbox" id="sans-nouveaux"> Éviter les nouveaux vendeurs</label>
       </div>
-      <ul id="cartes" class="liste"></ul>
+      <label class="case"><input type="checkbox" id="voir-autres"> Chercher aussi les cartes de mes autres listes chez les vendeurs du panier</label>
     </div>
-    <div>
-      <div class="bloc">
-        <h2>Mode de suivi des commandes</h2>
-        <div id="modes" class="modes"></div>
-        <div class="rang" style="margin-top:1rem">
-          <label><input type="checkbox" id="sans-nouveaux"> Éviter les nouveaux vendeurs</label>
-          <label>Nouveau : moins de <input type="number" id="ventes-nouveau" min="0" max="1000" style="width:5rem"> ventes</label>
-          <label>Vendeurs max. <input type="number" id="max-vendeurs" min="0" max="99" placeholder="∞" style="width:4.5rem"></label>
-        </div>
-        <div class="rang" style="margin-top:.6rem">
-          <label><input type="checkbox" id="voir-autres"> Chercher aussi les cartes de mes autres listes chez les vendeurs du panier</label>
-        </div>
-        <div id="exclus" class="rang petit" style="margin-top:.6rem" hidden></div>
-      </div>
-      <div id="resultat" aria-live="polite"></div>
+    <div id="exclus" class="rang petit" hidden></div>
+    <div><h4 style="margin-bottom:.5rem">Quand faire suivre l'envoi ?</h4><div id="modes" class="modes"></div></div>
+    <div class="deux">
+      <div id="resultat" class="pile" aria-live="polite"></div>
+      <div class="cote"><div class="bloc">
+        <h2>Listes à acheter</h2>
+        <div id="actives" class="actives"></div>
+        <div class="rang" style="margin-top:1.1rem"><h2>Cartes</h2><span id="nb-cartes" class="doux petit"></span>
+          <span class="pousse"><button class="lien" id="toutes">Toutes</button> <button class="lien" id="aucune">Aucune</button></span></div>
+        <input type="search" id="filtre-cartes" placeholder="Chercher une carte" aria-label="Chercher une carte" style="width:100%;margin-top:.5rem">
+        <ul id="cartes" class="liste"></ul>
+      </div></div>
     </div>
   </div>
 </section>
 
 <section id="vue-colis" hidden>
-  <form id="reglages-colis" class="bloc">
-    <h2>Colis à prendre</h2>
-    <p class="doux">Les colis qui valent le coup aujourd'hui, choisis tous ensemble parmi toutes tes listes. Aucune carte n'est obligatoire : celles sans bon plan attendent, avec un prix cible.</p>
-    <div class="rang" style="margin:.7rem 0">
-      <label>Budget <input type="number" id="k-budget" min="0" step="5" placeholder="∞" style="width:5.5rem"> €, port compris</label>
-      <label>Prix par carte, de <input type="number" id="k-prix_min" min="0" step="0.5" placeholder="0" style="width:4.5rem"> à <input type="number" id="k-prix_max" min="0" step="1" placeholder="∞" style="width:5rem"> €</label>
-      <label>Gain min. <input type="number" id="k-gain" min="0" step="0.5" style="width:4.5rem"> € par colis</label>
-      <label>Au moins <input type="number" id="k-cartes_min" min="1" max="40" style="width:4rem"> carte(s) par colis</label>
-      <label>Au plus <input type="number" id="k-colis_max" min="0" step="1" placeholder="∞" style="width:4rem"> colis</label>
-    </div>
-    <div class="rang" style="margin:.7rem 0">
+  <div class="entete"><h1 id="h-colis">Colis à prendre</h1><div class="rang"><span class="doux" data-fraicheur></span><button data-aller="releve">Mettre à jour</button></div></div>
+  <div class="regles"><span class="doux">Mes règles</span><span id="k-puces" class="puces"></span><button data-regles="reglages-colis" aria-expanded="false">Modifier</button><span id="k-info" class="petit doux" role="status"></span></div>
+  <form id="reglages-colis" class="bloc" hidden>
+    <p class="doux" style="margin-bottom:1rem">Les colis sont choisis tous ensemble parmi tes listes. Aucune carte n'est obligatoire : celles sans bon plan attendent, avec un prix cible.</p>
+    <div class="champs">
+      <label>Budget, port compris (€) <input type="number" id="k-budget" min="0" step="5" placeholder="Sans limite"></label>
+      <label>Prix minimum par carte (€) <input type="number" id="k-prix_min" min="0" step="0.5" placeholder="0"></label>
+      <label>Prix maximum par carte (€) <input type="number" id="k-prix_max" min="0" step="1" placeholder="Sans limite"></label>
+      <label>Gain minimum par colis (€) <input type="number" id="k-gain" min="0" step="0.5"></label>
+      <label>Cartes minimum par colis <input type="number" id="k-cartes_min" min="1" max="40"></label>
+      <label>Colis maximum <input type="number" id="k-colis_max" min="0" step="1" placeholder="Sans limite"></label>
       <details class="multi" id="k-listes"><summary></summary><div></div></details>
       <details class="multi" id="k-etats"><summary></summary><div></div></details>
       <label>Reverse <select id="k-reverses"><option value="">acceptées</option><option value="sans">refusées</option><option value="seules">seulement</option></select></label>
-      <label><input type="checkbox" id="k-nouveaux"> Accepter les nouveaux vendeurs</label>
+      <label class="case"><input type="checkbox" id="k-nouveaux"> Accepter les nouveaux vendeurs</label>
     </div>
-    <details class="petit"><summary>Valeur des états et seuils</summary>
-      <p>Quand une PO vaut 1 €, je paierais jusqu'à :</p>
-      <div class="rang" id="k-bonus" style="margin:.4rem 0"></div>
-      <div class="rang" style="margin:.6rem 0">
-        <label>Vraie affaire : au moins <input type="number" id="k-affaire" min="0" max="95" step="5" style="width:4.5rem"> % et <input type="number" id="k-ecart" min="0" step="0.5" style="width:4.5rem"> € sous sa valeur</label>
-        <label>Complément : économise au moins <input type="number" id="k-complement" min="0" step="5" style="width:4.5rem"> % de son prix</label>
-        <label>Jamais plus de <input type="number" id="k-fois" min="0" step="0.5" style="width:4.5rem"> × la moins chère tous états</label>
-        <label>Je prends d'habitude <input type="number" id="k-par_colis" min="1" max="50" style="width:4rem"> cartes par vendeur</label>
+    <details style="margin-top:1rem"><summary>Valeur des états et seuils</summary>
+      <p style="margin-top:.8rem">Quand une PO vaut 1 €, je paierais jusqu'à :</p>
+      <div class="rang" id="k-bonus" style="margin:.5rem 0 1rem"></div>
+      <div class="champs">
+        <label>Vraie affaire : au moins (%) sous sa valeur <input type="number" id="k-affaire" min="0" max="95" step="5"></label>
+        <label>et au moins (€) sous sa valeur <input type="number" id="k-ecart" min="0" step="0.5"></label>
+        <label>Complément : économise au moins (% du prix) <input type="number" id="k-complement" min="0" step="5"></label>
+        <label>Jamais plus de (× la moins chère, tous états) <input type="number" id="k-fois" min="0" step="0.5"></label>
+        <label>Cartes prises d'habitude par vendeur <input type="number" id="k-par_colis" min="1" max="50"></label>
       </div>
-      <p class="doux">Valeur d'une carte = ce qu'elle coûte sans chance particulière : le 3e vendeur le moins cher à état égal, part de port comprise. Gain d'un colis = valeur de ses cartes − prix − port. Chaque colis contient au moins une vraie affaire.</p>
+      <p class="doux petit" style="margin-top:.8rem">Valeur d'une carte = ce qu'elle coûte sans chance particulière : le 3e vendeur le moins cher à état égal, part de port comprise. Gain d'un colis = valeur de ses cartes − prix − port. Chaque colis contient au moins une vraie affaire.</p>
     </details>
-    <div class="rang" style="margin-top:.7rem"><button type="submit" class="fort" id="k-chercher">Recalculer</button><button type="button" class="lien" id="k-depart">Revenir aux réglages de départ</button><span id="k-info" class="petit" role="status"></span></div>
+    <div class="rang" style="margin-top:1rem"><button type="submit" class="fort" id="k-chercher">Recalculer</button><button type="button" class="lien" id="k-depart">Revenir aux réglages de départ</button></div>
   </form>
-  <div id="zone-colis" aria-live="polite"></div>
-  <div id="zone-corrections"></div>
+  <div class="deux">
+    <div class="pile"><div id="zone-colis" class="pile" aria-live="polite"></div><div id="zone-corrections"></div></div>
+    <div class="cote" id="detail-colis" aria-label="Carte choisie"></div>
+  </div>
 </section>
 
 <section id="vue-nouveautes" hidden>
-  <div class="bloc">
-    <h2>Nouveautés</h2>
-    <p class="doux">Ce qui a changé entre tes relevés, jugé avec les réglages de « Colis à prendre ».</p>
-    <div class="rang"><label>Comparer au <select id="n-jours"><option value="0">relevé précédent de chaque carte</option><option value="7">prix d'il y a 7 jours</option><option value="30">prix d'il y a 30 jours</option><option value="90">prix d'il y a 90 jours</option></select></label><span id="n-info" class="doux petit" role="status"></span></div>
-  </div>
-  <div id="zone-historique"></div>
-  <div id="zone-nouveautes" aria-live="polite"></div>
+  <div class="entete"><h1 id="h-nouveautes">Nouveautés</h1><div class="rang"><span class="doux" data-fraicheur></span><button data-aller="releve">Mettre à jour</button></div></div>
+  <div class="rang"><span class="doux">Comparer avec</span><span class="rang onglets" id="n-jours"></span><span id="n-info" class="doux petit" role="status"></span></div>
+  <div class="deux"><div id="zone-nouveautes" class="pile" aria-live="polite"></div><div class="cote" id="detail-nouveautes" aria-label="Carte choisie"></div></div>
 </section>
 
 <section id="vue-affaires" hidden>
-  <div class="affaires">
-    <div>
-      <form id="criteres" class="bloc">
-        <h2>Ce que je cherche</h2>
-        <div class="choix">
-          <label><input type="checkbox" value="decroche"> <span><strong>Prix qui décroche</strong> <span class="doux">nettement sous l'offre suivante dans le même état. Exemple : une LP à 1 € quand les autres commencent à 2 €.</span></span></label>
-          <div><label><input type="checkbox" value="inverse"> <span><strong>Meilleur état au prix d'un moins bon</strong> <span class="doux">moins chère que l'état inférieur, sans être trop loin de l'état suivant. Exemple : une EX sous les GD.</span></span></label></div>
-          <div><label><input type="checkbox" value="reverse"> <span><strong>Reverse au prix d'une normale</strong> <span class="doux">alors que les autres Reverse valent plus.</span></span></label>
-            <label class="reglage">Au plus <input type="number" id="a-reverse_plus" min="0" max="500" step="5" style="width:4.5rem"> % au-dessus de la normale la moins chère, même état <span id="ex-reverse" class="doux petit"></span></label>
-            <label class="reglage"><input type="checkbox" id="a-entre_reverses"> Garder aussi les Reverse qui ne sont bradées que par rapport aux autres Reverse</label></div>
-          <label><input type="checkbox" value="rare"> <span><strong>Seule dans son état et anormalement basse</strong> <span class="doux">comparée à ce que cet état coûte d'habitude face aux meilleurs, d'après tes relevés.</span></span></label>
-        </div>
-        <div class="rang">
-          <label>Écart min. <input type="number" id="a-euros" min="0" step="0.1" style="width:5rem"> €</label>
-          <label title="Ne s'applique pas aux cartes moins chères que les états inférieurs : elles sont déjà anormales">et <input type="number" id="a-pct" min="0" max="99" step="1" style="width:4.5rem"> %</label>
-          <label title="Nombre d'autres vendeurs dont le prix est à ce niveau, ou jusqu'à 50 % au-dessus">Confirmé par <input type="number" id="a-appuis" min="1" max="20" style="width:4rem"> vendeurs min.</label>
-          <label title="Deuxième état inférieur en vente. Vaut pour toutes les cartes, sauf les Reverse au prix d'une normale">Au plus <input type="number" id="a-etat_max" min="1" max="20" step="0.1" style="width:4.5rem"> × le prix deux états en dessous <span id="ex-etat" class="doux petit"></span></label>
-          <label title="Port compris, face à la carte la moins chère sans défaut signalé, quel que soit son état. Une Reverse est aussi comparée aux normales, sauf si ta liste l'exige. S'applique tout de suite, ici et aux avis ; 0 pour ne rien écarter">Je paie au plus <input type="number" id="a-mieux_fois" min="0" max="50" step="0.5" style="width:4.5rem"> × la moins chère, tous états</label>
-          <label title="Une PO à 2 € n'a pas d'intérêt si une GD est à 3 €. S'applique tout de suite ; 0 pour ne rien écarter">Écarter si un meilleur état coûte au plus <input type="number" id="a-mieux_euros" min="0" max="100" step="0.5" style="width:4.5rem"> € et <input type="number" id="a-mieux_pct" min="0" max="500" step="5" style="width:4.5rem"> % de plus</label>
-          <label>Prix max. <input type="number" id="a-prix_max" min="0" step="1" placeholder="∞" style="width:5rem"> €</label>
-          <button type="submit" class="fort" id="chercher">Chercher les bonnes affaires</button>
-        </div>
-        <p id="a-info" class="petit" role="status" hidden></p>
-      </form>
-      <div class="bloc">
-        <div class="rang" id="filtres-affaires" style="margin-bottom:.6rem" hidden>
-          <span class="rang onglets" id="onglets-affaires"></span>
-          <label>Trier par <select id="a-tri"><option value="euros">écart en €</option><option value="pct">écart en %</option><option value="prix">prix</option></select></label>
-          <label>Reverse <select id="a-reverses"><option value="">affichées</option><option value="sans">masquées</option><option value="seules">seules</option></select></label>
-          <details class="multi" id="a-etats"><summary></summary><div></div></details>
-          <details class="multi" id="a-listes"><summary></summary><div></div></details>
-          <input type="search" id="a-texte" placeholder="Carte ou vendeur" aria-label="Filtrer par carte ou vendeur">
-        </div>
-        <div id="zone-affaires" aria-live="polite"></div>
-      </div>
+  <div class="entete"><h1 id="h-affaires">Bonnes affaires</h1><div class="rang"><span class="doux" data-fraicheur></span><button data-aller="releve">Mettre à jour</button></div></div>
+  <div class="regles"><span class="doux">Mes règles</span><span id="a-puces" class="puces"></span><button data-regles="criteres" aria-expanded="false">Modifier</button></div>
+  <p id="a-info" class="bloc alertes rang" role="status" hidden></p>
+  <form id="criteres" class="bloc" hidden>
+    <h2>Ce que je cherche</h2>
+    <div class="choix">
+      <label><input type="checkbox" value="decroche"> <span><strong>Prix qui décroche</strong> <span class="doux">nettement sous l'offre suivante dans le même état. Exemple : une LP à 1 € quand les autres commencent à 2 €.</span></span></label>
+      <div><label><input type="checkbox" value="inverse"> <span><strong>Meilleur état au prix d'un moins bon</strong> <span class="doux">moins chère que l'état inférieur, sans être trop loin de l'état suivant. Exemple : une EX sous les GD.</span></span></label></div>
+      <div><label><input type="checkbox" value="reverse"> <span><strong>Reverse au prix d'une normale</strong> <span class="doux">alors que les autres Reverse valent plus.</span></span></label>
+        <label class="reglage">Au plus <input type="number" id="a-reverse_plus" min="0" max="500" step="5" style="width:5.5rem"> % au-dessus de la normale la moins chère, même état <span id="ex-reverse" class="doux petit"></span></label>
+        <label class="reglage"><input type="checkbox" id="a-entre_reverses"> Garder aussi les Reverse qui ne sont bradées que par rapport aux autres Reverse</label></div>
+      <label><input type="checkbox" value="rare"> <span><strong>Seule dans son état et anormalement basse</strong> <span class="doux">comparée à ce que cet état coûte d'habitude face aux meilleurs, d'après tes relevés.</span></span></label>
     </div>
-    <div id="panier-affaires" class="bloc cote"></div>
+    <div class="champs">
+      <label>Écart minimum (€) <input type="number" id="a-euros" min="0" step="0.1"></label>
+      <label title="Ne s'applique pas aux cartes moins chères que les états inférieurs : elles sont déjà anormales">Écart minimum (%) <input type="number" id="a-pct" min="0" max="99" step="1"></label>
+      <label title="Nombre d'autres vendeurs dont le prix est à ce niveau, ou jusqu'à 50 % au-dessus">Confirmé par (vendeurs) <input type="number" id="a-appuis" min="1" max="20"></label>
+      <label>Prix maximum (€) <input type="number" id="a-prix_max" min="0" step="1" placeholder="Sans limite"></label>
+      <label title="Deuxième état inférieur en vente. Vaut pour toutes les cartes, sauf les Reverse au prix d'une normale">Au plus (× le prix deux états en dessous) <input type="number" id="a-etat_max" min="1" max="20" step="0.1"><span id="ex-etat" class="doux petit"></span></label>
+    </div>
+    <div class="rang" style="margin-top:1rem"><button type="submit" class="fort" id="chercher">Chercher les bonnes affaires</button></div>
+    <h2 style="margin-top:1.4rem">Offres à écarter</h2>
+    <p class="doux petit" style="margin-bottom:.8rem">S'applique tout de suite, ici et aux avis. 0 pour ne rien écarter.</p>
+    <div class="champs">
+      <label title="Port compris, face à la carte la moins chère sans défaut signalé, quel que soit son état. Une Reverse est aussi comparée aux normales, sauf si ta liste l'exige">Je paie au plus (× la moins chère, tous états) <input type="number" id="a-mieux_fois" min="0" max="50" step="0.5"></label>
+      <label title="Une PO à 2 € n'a pas d'intérêt si une GD est à 3 €">Un meilleur état coûte au plus (€ de plus) <input type="number" id="a-mieux_euros" min="0" max="100" step="0.5"></label>
+      <label>et au plus (% de plus) <input type="number" id="a-mieux_pct" min="0" max="500" step="5"></label>
+    </div>
+  </form>
+  <div class="deux">
+    <div class="pile">
+      <div class="rang" id="filtres-affaires" hidden>
+        <span class="rang onglets" id="onglets-affaires"></span>
+        <label>Trier par <select id="a-tri"><option value="euros">écart en €</option><option value="pct">écart en %</option><option value="prix">prix</option></select></label>
+        <label>Reverse <select id="a-reverses"><option value="">affichées</option><option value="sans">masquées</option><option value="seules">seules</option></select></label>
+        <details class="multi" id="a-etats"><summary></summary><div></div></details>
+        <details class="multi" id="a-listes"><summary></summary><div></div></details>
+        <input type="search" id="a-texte" placeholder="Carte ou vendeur" aria-label="Filtrer par carte ou vendeur">
+      </div>
+      <div id="zone-affaires" class="pile" aria-live="polite"></div>
+    </div>
+    <div class="cote"><div id="detail-affaires" aria-label="Affaire choisie"></div><div id="panier-affaires" class="bloc"></div></div>
   </div>
 </section>
 
 <section id="vue-releve" hidden>
-  <div class="bloc">
-    <h2>Mes listes</h2>
-    <p id="sans-liste" class="doux">Aucune liste pour l'instant. Ajoute la première ci-dessous.</p>
-    <div id="choix-listes" class="rang"><button class="lien" data-cocher="oui">Tout cocher</button><button class="lien" data-cocher="non">Tout décocher</button><span id="nb-listes" class="doux petit"></span></div>
-    <div class="defile"><table id="tableau-listes"><thead><tr><th></th><th>Liste</th><th class="n">Cartes</th><th>Offres à lire</th><th>Relevé</th><th></th></tr></thead>
+  <h1>Listes et relevé</h1>
+  <div class="bloc table">
+    <div class="haut rang"><h2>Mes listes</h2><span id="nb-listes" class="doux petit"></span><span id="choix-listes" class="pousse"><button class="lien" data-cocher="oui">Tout cocher</button> <button class="lien" data-cocher="non">Tout décocher</button></span></div>
+    <p id="sans-liste" class="doux" style="padding:0 1.25rem">Aucune liste pour l'instant. Ajoute la première ci-dessous.</p>
+    <div class="defile"><table id="tableau-listes"><thead><tr><th></th><th>Liste</th><th class="n">Cartes</th><th>Offres à lire</th><th>Prix relevés</th><th></th></tr></thead>
     <tbody id="table-listes"></tbody></table></div>
-    <form id="ajout" class="rang" style="margin:1rem 0">
+    <form id="ajout" class="rang bas">
       <input type="text" id="nouvelle" style="flex:1 1 20rem" placeholder="Lien ou numéro d'une liste Wants, ou chemin d'un fichier ou dossier" aria-label="Liste à ajouter">
       <button type="submit">Ajouter</button>
       <button type="button" data-parcourir="fichier">Choisir un fichier…</button><button type="button" data-parcourir="dossier">Choisir un dossier…</button>
     </form>
-    <h2>Relever les listes cochées</h2>
-    <p class="doux">Cardmarket s'ouvre d'abord pour que tu te connectes. Le relevé continue tout seul dès que ta session est ouverte.</p>
+  </div>
+  <div class="bloc">
+    <h2 id="h-relever">Relever les listes cochées</h2>
+    <div class="lances">
+      <button type="button" data-mode="maj" aria-pressed="true"><strong>Mettre à jour</strong><span>Seulement les cartes ajoutées et les prix de plus de 24 h</span></button>
+      <button type="button" data-mode="tout" aria-pressed="false"><strong>Tout refaire</strong><span>Toutes les cartes, même relevées aujourd'hui</span></button>
+    </div>
     <div class="rang">
       <label><input type="checkbox" id="fond"> Continuer en arrière-plan après la première carte</label>
-      <label>Me prévenir si une page bloque depuis <input type="number" id="delai" min="10" max="600" step="5" style="width:4.5rem"> s</label>
+      <label>Me prévenir si une page bloque depuis <input type="number" id="delai" min="10" max="600" step="5" style="width:5.5rem"> s</label>
       <label><input type="checkbox" id="manuel"> Faire Ctrl+S moi-même</label>
+      <button class="fort pousse" id="lancer">Lancer le relevé</button>
     </div>
-    <p class="doux petit"><strong>Mettre à jour</strong> relit chaque liste, puis relève seulement les cartes ajoutées ou dont les prix ont plus de 24 h. <strong>Tout refaire</strong> relève toutes les cartes.</p>
-    <p class="doux petit"><strong>Offres à lire</strong>, liste par liste. « Bas du marché » s'arrête quand une offre coûte plus que la moins chère plus une lettre suivie : assez pour le panier le moins cher quand la liste ne demande qu'un état. « Toutes » lit jusqu'à la dernière : mieux pour comparer les états dans « Bonnes affaires », ou si tu limites ou exclus des vendeurs.</p>
-    <p class="doux petit"><strong>En arrière-plan</strong> : reste devant l'écran pour la connexion, les listes et la première carte. Une notification te dit ensuite que tu peux faire autre chose, et une autre te rappelle s'il faut revenir. La fenêtre du relevé se range en bas à droite de l'écran ; si tu la réduis, elle y retourne. Laisse la session Windows ouverte.</p>
-    <p class="doux petit"><strong>Sans arrière-plan</strong>, ne touche ni au clavier ni à la souris pendant tout le relevé. Dans les deux cas, si une page ne s'affiche pas ou te demande de te reconnecter, règle-le et rafraîchis-la : le relevé attend, puis reprend.</p>
-    <div class="rang" style="margin-top:.75rem">
-      <button class="fort" data-lancer="maj">Mettre à jour</button>
-      <button data-lancer="tout">Tout refaire</button>
-      <span id="source-info" role="alert"></span>
-    </div>
+    <p id="source-info" role="alert"></p>
+    <p class="doux">Cardmarket s'ouvre pour que tu te connectes. Reste devant l'écran jusqu'à la fin de la première carte.</p>
+    <details class="petit" style="margin-top:.6rem"><summary>Comment ça marche</summary>
+      <p><strong>Offres à lire</strong>, liste par liste. « Bas du marché » s'arrête quand une offre coûte plus que la moins chère plus une lettre suivie : assez pour le panier le moins cher quand la liste ne demande qu'un état. « Toutes » lit jusqu'à la dernière : mieux pour comparer les états dans « Bonnes affaires », ou si tu limites ou exclus des vendeurs.</p>
+      <p><strong>En arrière-plan</strong> : une notification te dit quand tu peux faire autre chose, et une autre te rappelle s'il faut revenir. La fenêtre du relevé se range en bas à droite de l'écran ; si tu la réduis, elle y retourne. Laisse la session Windows ouverte.</p>
+      <p><strong>Sans arrière-plan</strong>, ne touche ni au clavier ni à la souris pendant tout le relevé. Dans les deux cas, si une page ne s'affiche pas ou te demande de te reconnecter, règle-le et rafraîchis-la : le relevé attend, puis reprend.</p>
+    </details>
   </div>
 </section>
 
 <section id="vue-ventes" hidden>
-  <div class="bloc">
-    <div class="rang"><h2 style="margin:0">Mes ventes</h2><span id="s-info" class="doux petit" role="status"></span></div>
-    <p class="doux">Compare tes offres au marché, puis modifie les prix sur Cardmarket. Rien ne change sur le site tant que tu ne le demandes pas.</p>
-    <div class="rang" style="margin:.7rem 0 0">
-      <button class="fort" data-ventes="maj">Mettre à jour</button>
-      <button data-ventes="stock">Relire seulement mes offres</button>
-      <button data-ventes="tout">Tout refaire</button>
-      <button data-ventes="auto" id="s-auto">Tout faire, prix compris</button>
-      <span id="s-duree" class="doux petit"></span>
-    </div>
-    <div id="s-manques" class="petit erreur" role="alert"></div>
-  </div>
-  <form id="s-reglages" class="bloc" onsubmit="return false">
+  <div class="entete"><h1 id="h-ventes">Mes ventes</h1><div class="rang"><span id="s-info" class="doux" role="status"></span>
+    <button class="fort" data-ventes="maj">Mettre à jour</button>
+    <details class="multi droite"><summary>Autres actions</summary><div>
+      <button data-ventes="stock">Relire seulement mes offres</button><button data-ventes="tout">Tout refaire</button><button data-ventes="auto" id="s-auto">Tout faire, prix compris</button></div></details></div></div>
+  <div id="s-manques" class="erreur" role="alert"></div>
+  <div class="regles"><span class="doux">Mes règles</span><span id="s-puces" class="puces"></span><button data-regles="s-reglages" aria-expanded="false">Modifier</button></div>
+  <form id="s-reglages" class="bloc" onsubmit="return false" hidden>
     <h2>Cartes à aligner</h2>
-    <div class="rang">
-      <label>Prix actuel de <input type="number" id="s-prix_min" min="0" step="0.05" placeholder="0" style="width:5rem"> à <input type="number" id="s-prix_max" min="0" step="1" placeholder="∞" style="width:5rem"> €</label>
+    <div class="champs">
+      <label>Prix actuel, à partir de (€) <input type="number" id="s-prix_min" min="0" step="0.05" placeholder="0"></label>
+      <label>Prix actuel, jusqu'à (€) <input type="number" id="s-prix_max" min="0" step="1" placeholder="Sans limite"></label>
       <details class="multi" id="s-extensions"><summary></summary><div></div></details>
       <details class="multi" id="s-etats"><summary></summary><div></div></details>
       <details class="multi" id="s-langues"><summary></summary><div></div></details>
       <details class="multi" id="s-raretes"><summary></summary><div></div></details>
       <label>Reverse <select id="s-reverses"><option value="">comprises</option><option value="sans">exclues</option><option value="seules">seulement</option></select></label>
-      <label title="Repérées au commentaire : PCA, PSA, CGC… Elles sont alors comparées aux autres cartes gradées de la page, quelle que soit la note"><input type="checkbox" id="s-gradees"> Aligner aussi les cartes gradées</label>
+      <label class="case" title="Repérées au commentaire : PCA, PSA, CGC… Elles sont alors comparées aux autres cartes gradées de la page, quelle que soit la note"><input type="checkbox" id="s-gradees"> Aligner aussi les cartes gradées</label>
     </div>
-    <h2 style="margin-top:1rem">Prix visé</h2>
-    <div class="rang">
-      <label>Être le <input type="number" id="s-rang" min="1" max="20" style="width:4rem"> <sup>e</sup> moins cher</label>
-      <label>en passant <input type="number" id="s-ecart" min="0" step="0.01" style="width:5rem"> € sous lui</label>
+    <h2 style="margin:1.4rem 0 .8rem">Prix visé</h2>
+    <div class="champs">
+      <label>Ma place parmi les moins chers <input type="number" id="s-rang" min="1" max="20"></label>
+      <label>Écart sous le concurrent (€) <input type="number" id="s-ecart" min="0" step="0.01"></label>
       <label>Concurrents <select id="s-pays"><option value="">de tous les pays</option><option value="France">en France seulement</option></select></label>
-      <label title="Une NM à 2 € empêche de vendre une LP à 2,50 €"><input type="checkbox" id="s-meilleurs"> Compter aussi les meilleurs états</label>
-      <label title="Un exemplaire bradé sera vite vendu : inutile de descendre à son niveau. 0 pour toujours suivre le moins cher">Ignorer un prix isolé, <input type="number" id="s-isole" min="0" max="95" step="5" style="width:4.5rem"> % sous le suivant</label>
+      <label title="Un exemplaire bradé sera vite vendu : inutile de descendre à son niveau. 0 pour toujours suivre le moins cher">Ignorer un prix isolé (% sous le suivant) <input type="number" id="s-isole" min="0" max="95" step="5"></label>
+      <label class="case" title="Une NM à 2 € empêche de vendre une LP à 2,50 €"><input type="checkbox" id="s-meilleurs"> Compter aussi les meilleurs états</label>
     </div>
-    <h2 style="margin-top:1rem">Garde-fous</h2>
-    <div class="rang">
+    <h2 style="margin:1.4rem 0 .8rem">Garde-fous</h2>
+    <div class="champs">
       <label>Changer <select id="s-sens"><option value="">à la baisse et à la hausse</option><option value="baisse">à la baisse seulement</option><option value="hausse">à la hausse seulement</option></select></label>
-      <label>Ne pas bouger pour moins de <input type="number" id="s-seuil" min="0" step="0.01" style="width:5rem"> €</label>
-      <label>Jamais sous <input type="number" id="s-plancher" min="0.02" step="0.01" style="width:5rem"> €</label>
-      <label>À vérifier si la baisse dépasse <input type="number" id="s-baisse_max" min="0" max="100" step="5" style="width:4.5rem"> %</label>
-      <label>ou la hausse <input type="number" id="s-hausse_max" min="0" step="5" style="width:4.5rem"> % (et 0,50 €)</label>
-      <button type="button" class="lien" id="s-depart">Revenir aux réglages de départ</button>
+      <label>Ne pas bouger pour moins de (€) <input type="number" id="s-seuil" min="0" step="0.01"></label>
+      <label>Jamais sous (€) <input type="number" id="s-plancher" min="0.02" step="0.01"></label>
+      <label>À vérifier si la baisse dépasse (%) <input type="number" id="s-baisse_max" min="0" max="100" step="5"></label>
+      <label>ou la hausse (% et 0,50 €) <input type="number" id="s-hausse_max" min="0" step="5"></label>
     </div>
+    <div class="rang" style="margin-top:1rem"><button type="button" class="lien" id="s-depart">Revenir aux réglages de départ</button></div>
     <div id="s-exclus" class="petit" style="margin-top:.7rem"></div>
   </form>
-  <div class="bloc" id="s-tableau" hidden>
-    <div class="rang" style="margin-bottom:.6rem">
+  <p id="s-duree" class="doux petit" style="margin:0"></p>
+  <div class="bloc table" id="s-tableau" style="overflow:visible" hidden>
+    <div class="haut rang">
       <span class="rang onglets" id="s-onglets"></span>
-      <label>Trier par <select id="s-tri"><option value="ecart">écart en €</option><option value="pct">écart en %</option><option value="prix">prix</option><option value="nom">nom</option></select></label>
-      <input type="search" id="s-texte" placeholder="Carte ou extension" aria-label="Filtrer par carte ou extension">
+      <span class="rang pousse"><label>Trier par <select id="s-tri"><option value="ecart">écart en €</option><option value="pct">écart en %</option><option value="prix">prix</option><option value="nom">nom</option></select></label>
+      <input type="search" id="s-texte" placeholder="Carte ou extension" aria-label="Filtrer par carte ou extension"></span>
     </div>
-    <div class="rang" id="s-actions" style="margin-bottom:.6rem"></div>
     <div id="zone-ventes" aria-live="polite"></div>
+    <div class="nuit" id="s-actions"></div>
   </div>
+  <div class="rang petit doux" id="s-legende"><span><i class="rond"></i>Mon prix actuel</span><span><i class="rond j"></i>Nouveau prix</span><span><i class="rond p"></i>Autres vendeurs, même état ou mieux</span></div>
   <div id="s-journal"></div>
 </section>
 
 <section id="vue-vendeurs" hidden>
-  <div class="bloc">
-    <h2>Vendeurs du dernier relevé</h2>
-    <p class="doux">Un vendeur est classé « nouveau » d'après son nombre de ventes. Tu peux corriger ce classement ici.</p>
+  <h1>Vendeurs et port</h1>
+  <div class="rang onglets"><button aria-pressed="true" data-aller="vendeurs">Vendeurs</button><button aria-pressed="false" data-aller="frais">Frais de port</button></div>
+  <div class="bloc table">
+    <div class="haut"><p>Un vendeur est classé « nouveau » d'après son nombre de ventes. Corrige le classement s'il est faux.</p>
     <div class="rang" style="margin:.75rem 0">
       <input type="search" id="filtre-vendeurs" placeholder="Chercher un vendeur" aria-label="Chercher un vendeur">
       <label><input type="checkbox" id="seulement-corriges"> Seulement mes corrections</label>
       <span id="nb-vendeurs" class="doux petit"></span>
-    </div>
-    <div class="defile"><table><thead><tr><th>Vendeur</th><th class="n">Ventes</th><th class="n">Offres</th><th>Envoi</th><th>Classement</th></tr></thead>
+    </div></div>
+    <div class="defile"><table><thead><tr><th>Vendeur</th><th class="n">Ventes</th><th class="n">Offres</th><th>Classement</th></tr></thead>
     <tbody id="table-vendeurs"></tbody></table></div>
   </div>
 </section>
 
 <section id="vue-frais" hidden>
-  <div class="bloc">
-    <h2>Frais de port facturés par Cardmarket</h2>
-    <p class="doux">Prix payé = affranchissement + emballage. Le calcul prend l'envoi le moins cher autorisé.</p>
+  <h1>Vendeurs et port</h1>
+  <div class="rang onglets"><button aria-pressed="false" data-aller="vendeurs">Vendeurs</button><button aria-pressed="true" data-aller="frais">Frais de port</button></div>
+  <div class="bloc table">
+    <div class="haut"><p>Frais facturés par Cardmarket. Prix payé = affranchissement + emballage. Le calcul prend l'envoi le moins cher autorisé.</p></div>
     <div class="defile"><table><thead><tr><th>Envoi</th><th>Cartes max.</th><th>Suivi</th><th>Affranchissement (€)</th><th>Emballage (€)</th><th class="n">Prix payé</th><th></th></tr></thead>
     <tbody id="table-frais"></tbody></table></div>
-    <div class="rang" style="margin-top:1rem">
-      <button id="ajouter-frais">Ajouter une ligne</button>
+    <div class="rang bas">
+      <button id="ajouter-frais">Ajouter un envoi</button>
       <button class="fort" id="enregistrer-frais">Enregistrer</button>
     </div>
   </div>
@@ -406,13 +461,68 @@ let extras = new Set(lire("extras", []));          // cartes d'autres listes ajo
 let ignorees = new Set(lire("sans-releve", []));   // listes décochées dans le module Listes
 let ajouts = new Map();                            // carte complémentaire cochée -> vendeur
 
+/* ---------- éléments communs à plusieurs modules */
+$$("[data-regles]").forEach(b => b.onclick = () => {
+  const zone = $("#" + b.dataset.regles); zone.hidden = !zone.hidden;
+  b.textContent = zone.hidden ? "Modifier" : "Fermer"; b.setAttribute("aria-expanded", String(!zone.hidden));
+});
+/* Les règles en cours, en clair, au-dessus des résultats. */
+const puces = (id, textes) => $(id).replaceChildren(...textes.filter(Boolean).map(t => h("span", {className: "regle"}, t)));
+const nombreFr = x => x.toLocaleString("fr-FR", {maximumFractionDigits: 2});
+const fourchette = (mini, maxi, quoi) => !mini && !maxi ? "" : maxi ? `${quoi} ${mini ? `de ${nombreFr(mini)} à` : "jusqu'à"} ${euros(maxi)}` : `${quoi} dès ${euros(mini)}`;
+/* Place un prix parmi les autres sur une ligne, du moins cher au plus cher. autres : [[prix, texte]] ; avant : prix actuel, pour les ventes. */
+function frise(prix, autres, avant) {
+  const miens = [prix, avant].filter(p => p), plafond = Math.max(...miens) * 3;      // une offre hors de prix n'écrase pas les autres
+  const tous = [...miens, ...autres.map(a => Math.min(a[0], plafond))], bas = Math.min(...tous), haut = Math.max(...tous);
+  const point = (p, classe, titre) => h("i", {className: classe, title: titre, style: `left:calc((100% - 16px) * ${haut > bas ? ((Math.min(p, plafond) - bas) / (haut - bas)).toFixed(4) : 0})`});
+  return h("div", {className: "frise", role: "img", "aria-label": `${euros(miens[0])}, face à ${autres.length ? autres.map(a => a[1]).join(", ") : "aucune autre offre"}`},
+    autres.map(a => point(a[0], "", a[1])), avant ? point(avant, "avant", `Mon prix : ${euros(avant)}`) : "", prix ? point(prix, "moi", (avant ? "Nouveau prix : " : "Cette offre : ") + euros(prix)) : "");
+}
+const texteOffre = ([p, e, rev]) => `${e}${rev ? " Reverse" : ""} ${euros(p)}`;
+/* Les offres en liste, la mienne surlignée. autres : [[prix, état, reverse, vendeur]] */
+const listeOffres = (x, autres) => h("div", {className: "offres"}, [...autres.map(a => [...a.slice(0, 4), false]), [x.prix, x.etat, x.reverse, "", true]].sort((a, b) => a[0] - b[0] || b[4] - a[4])
+  .map(([p, e, rev, v, moi]) => h("div", {className: moi ? "moi" : "", title: v || ""}, h("span", {}, e + (rev ? " Reverse" : "") + (moi ? ", cette offre" : "")), h("span", {}, euros(p)))));
+/* Les derniers prix les plus bas dans le même état. x : {carte, lien, etat, reverse} */
+function histoMini(x) {
+  const zone = h("div", {className: "offres"}, h("span", {className: "doux petit"}, "Lecture…"));
+  api("historique", {lien: x.lien}).then(r => {
+    const s = r.series.find(s => s.etat === x.etat && !!s.reverse === !!x.reverse);
+    const l = s ? r.dates.map((d, i) => [d, s.prix[i]]).filter(([, p]) => p !== null).slice(-5) : [];
+    zone.replaceChildren(...(l.length ? l.map(([d, p]) => h("div", {}, h("span", {}, dateHeure(d)), h("span", {}, euros(p)))) : [h("span", {className: "doux petit"}, "Rien dans l'historique pour cet état.")]));
+  }).catch(() => zone.replaceChildren(h("span", {className: "doux petit"}, "Historique indisponible.")));
+  return h("div", {}, h("h4", {style: "margin-bottom:.4rem"}, `Prix le plus bas en ${x.etat}`), zone, h("button", {className: "lien petit", onclick: tenter(() => montrerHistorique(x))}, "Tous les états"));
+}
+/* Panneau de droite. x : {carte, lien, etat, langue, reverse, prix, releve, verif}, vendeur : nom ou éléments */
+const enTeteDetail = (x, vendeur, avis) => [h("div", {}, h("h2", {}, lien(x.lien, x.carte)), h("div", {className: "doux"}, `${x.etat}${x.reverse ? " Reverse" : ""}, ${x.langue}, `, vendeur), h("div", {className: "doux petit"}, nomsListes(x.lien) + (x.releve ? `, prix du ${x.releve.slice(0, 5)}` : ""), puceVerif(x.verif))),
+  h("div", {className: "prix"}, h("strong", {className: "titre"}, euros(x.prix)), avis)];
+const actionsOffre = (x, vendeur, ...plus) => h("div", {className: "actions"}, h("h4", {}, "Après photo ou message"), menuCorriger({...x, nom: x.carte, vendeur}),
+  h("button", {onclick: tenter(() => corriger({...x, nom: x.carte, vendeur}, "ecarter"))}, "Écarter cette offre"), ...plus);
+/* Le nom d'une carte, à cliquer pour ouvrir son détail. montrer() redessine seulement le panneau. */
+function boutonNom(nom, sous, etiquettes, montrer) {
+  return h("button", {type: "button", className: "nom", onclick: e => {
+    const tr = e.currentTarget.closest("tr"); tr.closest("section").querySelectorAll("tr.choisi").forEach(t => t.classList.remove("choisi"));
+    tr.classList.add("choisi"); montrer();
+  }}, h("span", {className: "ligne"}, h("strong", {}, nom), etiquettes), h("span", {className: "doux petit"}, sous));
+}
+/* Redessine sans perdre la case que tu viens d'utiliser au clavier. */
+function enGardantFoyer(dessiner) {
+  const cle = document.activeElement?.dataset?.foyer; dessiner();
+  if (cle) $$("[data-foyer]").find(e => e.dataset.foyer === cle)?.focus({preventScroll: true});
+}
+function dessinerFraicheur() {
+  const cle = d => d.slice(6, 10) + d.slice(3, 5) + d.slice(0, 2) + d.slice(11), dates = etat.cartes.map(c => c.releve).filter(Boolean).sort((a, b) => cle(a).localeCompare(cle(b))), d = dates.at(-1);
+  const vieilles = etat.cartes.filter(c => c.releve && !c.recente).length;
+  $$("[data-fraicheur]").forEach(e => { e.textContent = d ? `Relevé du ${d.slice(0, 5)} à ${d.slice(11, 16)}${vieilles ? `, ${pluriel(vieilles, "carte")} à mettre à jour` : ""}` : "Pas encore de relevé"; });
+}
+
 /* ---------- navigation */
-const vues = {panier: null, colis: () => montrerColis(), nouveautes: () => montrerNouveautes(), affaires: () => montrerAffaires(), releve: null, ventes: () => chargerVentes(), vendeurs: () => chargerVendeurs(), frais: () => chargerFrais()};
+const vues = {colis: () => montrerColis(), panier: () => montrerPanier(), nouveautes: () => montrerNouveautes(), affaires: () => montrerAffaires(), releve: null, ventes: () => chargerVentes(), vendeurs: () => chargerVendeurs(), frais: () => chargerFrais()};
 function aller(vue) {
-  if (!(vue in vues)) vue = "panier";
+  if (!(vue in vues)) vue = "colis";
   for (const v in vues) $("#vue-" + v).hidden = v !== vue;
-  montrerSuivi();
-  $$("#nav button").forEach(b => b.dataset.vue === vue ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+  $("#zone-historique").hidden = true; montrerSuivi();
+  const onglet = vue === "frais" ? "vendeurs" : vue;            // deux vues, une seule entrée de menu
+  $$("#nav button").forEach(b => b.dataset.vue === onglet ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
   history.replaceState(null, "", "#" + vue);
   if (vues[vue]) tenter(vues[vue])();
 }
@@ -491,6 +601,8 @@ function dessinerExclus() {
   $("#exclus").hidden = !reglages.exclus.length;
   $("#exclus").replaceChildren("Vendeurs exclus :", ...reglages.exclus.map(v =>
     h("button", {title: "Réintégrer " + v, onclick: () => { reglages.exclus = reglages.exclus.filter(x => x !== v); changer(); }}, v + " ✕")));
+  puces("#p-puces", [`Nouveau vendeur : moins de ${pluriel(reglages.ventes_nouveau ?? 0, "vente")}`, reglages.sans_nouveaux ? "Sans nouveaux vendeurs" : "", reglages.max_vendeurs ? `${pluriel(reglages.max_vendeurs, "vendeur")} au plus` : "Nombre de vendeurs libre",
+    reglages.voir_autres ? "Avec mes autres listes" : ""]);
 }
 const cleAchat = (v, x) => `${v.nom}|${x.lien}|${x.prix}`;
 
@@ -548,7 +660,7 @@ function blocAutres(r, a) {
     h("div", {className: "defile"}, h("table", {},
       h("thead", {}, h("tr", {}, ["", "Carte", "Vendeur"].map(t => h("th", {}, t)), ["Prix", "Port en plus", "Coût ajouté", "Commandée seule"].map(t => h("th", {className: "n"}, t)))),
       h("tbody", {}, vues.map(x => h("tr", {},
-        h("td", {style: "width:2rem"}, h("input", {type: "checkbox", "aria-label": `Ajouter ${x.carte}`, onchange: () => { ajouts.set(x.lien, x.vendeur); dessinerResultat(); }})),
+        h("td", {className: "coche"}, h("input", {type: "checkbox", "aria-label": `Ajouter ${x.carte}`, onchange: () => { ajouts.set(x.lien, x.vendeur); dessinerResultat(); }})),
         h("td", {}, lien(x.lien, x.carte), x.reverse ? " · Reverse" : "", h("br"), h("span", {className: "doux petit"}, `${nomsListes(x.lien)} · ${x.etat} · ${x.langue} · prix du ${x.releve.slice(0, 5)}`)),
         h("td", {}, x.vendeur),
         h("td", {className: "n"}, x.quantite > 1 ? `${x.quantite} × ${euros(x.prix)}` : euros(x.prix)),
@@ -561,53 +673,50 @@ function blocAutres(r, a) {
 }
 
 function dessinerResultat() {
-  const zone = $("#resultat"), r = resultats[reglages.suivi];
+  const zone = $("#resultat"), r = resultats[reglages.suivi], titre = $("#h-panier"), seul = (texte, classe = "") => zone.replaceChildren(h("div", {className: "bloc " + classe}, texte));
   zone.classList.remove("fige");
-  if (!choisies().length) return zone.replaceChildren(h("div", {className: "bloc"}, "Coche au moins une carte pour calculer un panier."));
-  if (!r) return zone.childElementCount ? zone.classList.add("fige") : zone.replaceChildren(h("div", {className: "bloc doux"}, "Calcul en cours…"));
-  if (r.erreur) return zone.replaceChildren(h("div", {className: "bloc erreur"}, r.erreur));
+  if (!choisies().length) { titre.textContent = "Panier d'une liste"; return seul("Coche au moins une carte pour calculer un panier."); }
+  if (!r) return zone.childElementCount ? zone.classList.add("fige") : seul("Calcul en cours…", "doux");
+  if (r.erreur) { titre.textContent = "Panier d'une liste"; return seul(r.erreur, "erreur"); }
   const doubles = Object.values(Object.groupBy(choisies(), c => chemin(c.lien))).filter(g => g.length > 1 && new Set(g.map(c => nomsListes(c.lien))).size > 1);
   const alertes = [...r.alertes, ...doubles.map(g => `${g[0].nom} : demandée avec des critères différents dans plusieurs listes, elle est achetée ${g.length} fois. Décoche celle en trop.`)];
-  const a = avecAjouts(r), lignesDe = v => [...v.lignes, ...a.colis.get(v.nom).ajouts];
-  const lignes = r.vendeurs.flatMap(v => lignesDe(v).map(x => cleAchat(v, x)));
-  const compte = h("span", {className: "doux"});
-  const compter = () => compte.textContent = `${lignes.filter(k => achetees.has(k)).length} sur ${pluriel(lignes.length, "ligne")} dans le panier`;
+  const a = avecAjouts(r), lignesDe = v => [...v.lignes, ...a.colis.get(v.nom).ajouts], port = [...a.colis.values()].reduce((s, k) => s + k.port, 0);
+  const lignes = r.vendeurs.flatMap(v => lignesDe(v).map(x => cleAchat(v, x))), nb = r.vendeurs.reduce((s, v) => s + lignesDe(v).reduce((t, x) => t + x.quantite, 0), 0);
+  titre.textContent = `${pluriel(nb, "carte")} pour ${euros(a.total)}`;
+  const compte = h("div", {className: "doux petit"});
+  const compter = () => compte.textContent = `${lignes.filter(k => achetees.has(k)).length} sur ${pluriel(lignes.length, "ligne")} dans le panier Cardmarket`;
   compter();
   zone.replaceChildren(
-    h("div", {className: "bloc"},
-      h("div", {className: "rang"}, h("span", {className: "total"}, euros(a.total)),
-        h("span", {className: "puce" + (r.optimal ? "" : " attention")}, r.optimal ? "Le moins cher avec ces réglages" + (a.nb ? ", avant tes ajouts" : "") : "Calcul interrompu, pas forcément le moins cher"),
-        h("span", {className: "pousse"}, compte)),
-      h("p", {className: "doux"}, `Cartes ${euros(r.cartes)} + port ${euros(r.port)}, chez ${pluriel(r.vendeurs.length, "vendeur")}.`
-        + (r.economie > 0.005 ? ` ${euros(r.economie)} de moins qu'en prenant l'offre la moins chère de chaque carte.` : "")),
-      a.nb ? h("div", {className: "rang", style: "margin-top:.5rem"},
-        h("span", {}, `Avec ${pluriel(a.nb, "carte")} de tes autres listes : ${euros(a.total - r.total)} de plus.`),
-        h("button", {title: "Ajoute ces cartes à ta sélection et cherche de nouveau le panier le moins cher : les vendeurs peuvent changer", onclick: () => {
-          for (const k of a.colis.values()) for (const x of k.ajouts) { extras.add(x.lien); decochees.delete(x.lien); }
-          dessinerCartes(); changer();
-        }}, "Recalculer tout le panier avec ces cartes")) : "",
+    h("div", {className: "nuit"}, h("div", {}, h("div", {}, `Cartes ${euros(a.total - port)}, port ${euros(port)}, ${pluriel(r.vendeurs.length, "vendeur")}`), compte),
       boutonRemplir(r.vendeurs.flatMap(v => lignesDe(v).map(x => ({cle: cleAchat(v, x), nom: x.carte, lien: x.lien, vendeur: v.nom,
-        etat: x.etat, langue: x.langue, reverse: x.reverse, prix: x.prix, quantite: x.quantite}))))),
+        etat: x.etat, langue: x.langue, reverse: x.reverse, prix: x.prix, quantite: x.quantite}))), "jaune")),
+    h("p", {className: "doux", style: "margin:0"}, h("span", {className: "puce" + (r.optimal ? "" : " attention")}, r.optimal ? "Le moins cher avec ces réglages" + (a.nb ? ", avant tes ajouts" : "") : "Calcul interrompu, pas forcément le moins cher"),
+      (r.economie > 0.005 ? ` ${euros(r.economie)} de moins qu'en prenant l'offre la moins chère de chaque carte.` : "") + " Rien n'est acheté : tu valides la commande toi-même sur le site."),
+    a.nb ? h("div", {className: "bloc rang"},
+      h("span", {}, `Avec ${pluriel(a.nb, "carte")} de tes autres listes : ${euros(a.total - r.total)} de plus.`),
+      h("button", {title: "Ajoute ces cartes à ta sélection et cherche de nouveau le panier le moins cher : les vendeurs peuvent changer", onclick: () => {
+        for (const k of a.colis.values()) for (const x of k.ajouts) { extras.add(x.lien); decochees.delete(x.lien); }
+        dessinerCartes(); changer();
+      }}, "Recalculer tout le panier avec ces cartes")) : "",
     alertes.length ? h("div", {className: "bloc alertes"}, h("strong", {}, "À vérifier"), h("ul", {}, alertes.map(a => h("li", {}, a)))) : "",
-    ...r.vendeurs.map(v => [v, a.colis.get(v.nom)]).map(([v, k]) => h("div", {className: "bloc"},
-      h("div", {className: "rang"},
-        h("h3", {}, lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(v.nom)}/Offers/Singles`, v.nom)),
+    ...r.vendeurs.map(v => [v, a.colis.get(v.nom)]).map(([v, k]) => h("div", {className: "bloc table"},
+      h("div", {className: "haut rang"},
+        h("div", {}, h("h3", {}, lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(v.nom)}/Offers/Singles`, v.nom)), h("span", {className: "doux"}, `${k.envoi} ${euros(k.port)}`)),
         v.nouveau && h("span", {className: "puce attention"}, `Nouveau, ${v.ventes === "" ? "ventes inconnues" : pluriel(+v.ventes, "vente")}`),
-        h("span", {className: "puce"}, `${k.envoi} : ${euros(k.port)}`),
-        h("strong", {className: "pousse n"}, euros(k.valeur + k.port)),
-        h("button", {className: "lien petit", title: "Recalculer sans ce vendeur", onclick: () => { reglages.exclus = [...reglages.exclus, v.nom]; changer(); }}, "Exclure")),
+        h("strong", {className: "pousse n total"}, euros(k.valeur + k.port)),
+        h("button", {title: "Recalculer sans ce vendeur", onclick: () => { reglages.exclus = [...reglages.exclus, v.nom]; changer(); }}, "Exclure")),
       h("div", {className: "defile"}, h("table", {}, h("tbody", {}, lignesDe(v).map(x => {
         const cle = cleAchat(v, x), ajoutee = k.ajouts.includes(x);
         const classe = () => (ajoutee ? "ajout" : "") + (achetees.has(cle) ? " fait" : ""), tr = h("tr", {className: classe()});
         tr.append(
-          h("td", {style: "width:2rem"}, h("input", {type: "checkbox", checked: achetees.has(cle), "aria-label": x.carte + " ajoutée au panier", onchange: e => {
+          h("td", {className: "coche"}, h("input", {type: "checkbox", checked: achetees.has(cle), title: "Dans le panier Cardmarket", "aria-label": x.carte + " ajoutée au panier", onchange: e => {
             e.target.checked ? achetees.add(cle) : achetees.delete(cle);
             garder("achetees", [...achetees]); tr.className = classe(); compter();
           }})),
-          h("td", {}, lien(x.lien, x.carte), x.reverse ? " · Reverse" : "",
+          h("td", {className: "carte"}, h("strong", {}, lien(x.lien, x.carte)), x.reverse ? " Reverse" : "",
             ajoutee ? h("div", {className: "petit"}, `De ${nomsListes(x.lien)} `, h("button", {className: "lien", onclick: () => { ajouts.delete(x.lien); dessinerResultat(); }}, "Retirer")) : ""),
-          h("td", {}, `${x.etat} · ${x.langue}`), h("td", {}, menuCorriger({...x, nom: x.carte, vendeur: v.nom})),
-          h("td", {className: "n"}, `${x.quantite} × ${euros(x.prix)}`));
+          h("td", {}, `${x.etat}, ${x.langue}`), h("td", {}, menuCorriger({...x, nom: x.carte, vendeur: v.nom})),
+          h("td", {className: "n fort-prix"}, `${x.quantite > 1 ? x.quantite + " × " : ""}${euros(x.prix)}`));
         return tr;
       })))))),
     reglages.voir_autres ? blocAutres(r, a) : "");
@@ -621,8 +730,10 @@ function changer() {
   $("#nb-cartes").textContent = `${choisies().length} sur ${proposees().length}`;
   resultats = {}; dessinerExclus(); dessinerModes(); dessinerResultat();
   if ($("#vue-colis").hidden) resColis = resNouv = null;                 // vendeurs exclus, suivi : le module Colis en dépend
-  clearTimeout(attente); attente = setTimeout(calculer, 600);
+  clearTimeout(attente); attente = setTimeout(montrerPanier, 600);
 }
+/* Le panier ne se calcule que si tu le regardes : les autres modules répondent plus vite. */
+function montrerPanier() { if (!$("#vue-panier").hidden && etat.cartes.length && !resultats[reglages.suivi]) return calculer(); }
 async function calculer() {
   const cartes = choisies();
   if (!cartes.length) return;
@@ -657,6 +768,7 @@ async function chargerEtat() {
   $("#sans-nouveaux").checked = reglages.sans_nouveaux;
   $("#ventes-nouveau").value = reglages.ventes_nouveau;
   $("#max-vendeurs").value = reglages.max_vendeurs || "";
+  dessinerFraicheur(); pucesColis(); infoAffaires();
   $("#panier-vide").hidden = etat.cartes.length > 0; $("#panier-plein").hidden = !etat.cartes.length;
   dessinerListes(); dessinerActives();
   dessinerCartes();
@@ -686,7 +798,7 @@ function dessinerListes() {
     })}, h("option", {value: "tout"}, "Toutes"), h("option", {value: "bas"}, `Bas du marché + ${euros(etat.lettre)}`));
     choix.value = l.tout_lire ? "tout" : "bas";
     return h("tr", {},
-      h("td", {style: "width:2rem"}, h("input", {type: "checkbox", checked: !ignorees.has(l.cle), "aria-label": "Relever " + l.nom, onchange: e => {
+      h("td", {className: "coche"}, h("input", {type: "checkbox", checked: !ignorees.has(l.cle), "aria-label": "Relever " + l.nom, onchange: e => {
         e.target.checked ? ignorees.delete(l.cle) : ignorees.add(l.cle); garder("sans-releve", [...ignorees]); compterListes();
       }})),
       nom, h("td", {className: "n"}, l.cartes ? String(l.cartes.length) : "–"), h("td", {}, choix),
@@ -697,6 +809,7 @@ function dessinerListes() {
 function compterListes() {
   const choisies = etat.listes.filter(l => !ignorees.has(l.cle));
   $("#nb-listes").textContent = `${choisies.length} sur ${pluriel(etat.listes.length, "liste")}, ${pluriel(contenu(choisies).size, "carte")}`;
+  $("#h-relever").textContent = choisies.length ? `Relever ${pluriel(choisies.length, "liste")}` : "Coche une liste à relever";
 }
 $$("[data-cocher]").forEach(b => b.onclick = () => {
   ignorees = new Set(b.dataset.cocher === "oui" ? [] : etat.listes.map(l => l.cle));
@@ -743,32 +856,32 @@ function noterAjouts(r) {
   dessinerResultat(); if (resColis) dessinerColis(); if (marche) dessinerPanierAffaires();
 }
 /* Envoie au panier Cardmarket les lignes pas encore cochées. lignes : [{cle, nom, lien, vendeur, etat, langue, reverse, prix, quantite}] */
-function boutonRemplir(lignes) {
+function boutonRemplir(lignes, classe = "fort") {
   const reste = lignes.filter(l => !achetees.has(l.cle));
-  return h("div", {className: "rang", style: "margin-top:.6rem"},
-    h("button", {className: "fort", disabled: enCours || !reste.length, onclick: tenter(async e => {
+  return h("button", {className: classe, disabled: enCours || !reste.length, title: "Les cartes déjà cochées sont ignorées. Rien n'est acheté : tu valides la commande toi-même sur le site", onclick: tenter(async e => {
       e.target.disabled = true;
       try {
         await api("remplir", {articles: reste});
         lues = 0; $("#journal").textContent = ""; enCours = true; await suivre(); scrollTo(0, 0);
       } catch (erreur) { e.target.disabled = false; throw erreur; }
-    })}, reste.length ? `Ajouter ${reste.length > 1 ? "ces " + reste.length + " cartes" : "cette carte"} au panier Cardmarket` : "Tout est dans le panier Cardmarket"),
-    h("span", {className: "doux petit"}, "Les cartes déjà cochées sont ignorées. Rien n'est acheté : tu valides la commande toi-même sur le site."));
+    })}, reste.length ? `Ajouter ${pluriel(reste.length, "carte")} au panier` : lignes.length ? "Tout est dans le panier" : "Aucune carte cochée");
 }
 const lancement = {fond: true, delai: 30, ...lire("lancement", {})};
 $("#fond").checked = lancement.fond; $("#delai").value = lancement.delai;
 $("#fond").onchange = $("#delai").onchange = () => garder("lancement", {fond: $("#fond").checked, delai: Math.min(600, Math.max(10, parseInt($("#delai").value) || 30))});
 $("#manuel").onchange = () => { $("#fond").disabled = $("#manuel").checked; };
 $("#reprendre").onclick = tenter(async () => { await api("releve/reprendre", {}); suivre(); });
-const boutonsLancer = $$("[data-lancer]");
-boutonsLancer.forEach(b => b.onclick = async () => {
+const boutonsLancer = [$("#lancer")];
+let modeReleve = "maj";                                        // « maj » : seulement ce qui manque ; « tout » : toutes les cartes
+$$("[data-mode]").forEach(b => b.onclick = () => { modeReleve = b.dataset.mode; $$("[data-mode]").forEach(x => x.setAttribute("aria-pressed", String(x === b))); });
+$("#lancer").onclick = async () => {
   info(""); boutonsLancer.forEach(x => x.disabled = true);
   try {
-    await api("releve", {listes: etat.listes.map(l => l.cle).filter(k => !ignorees.has(k)), tout: b.dataset.lancer === "tout",
+    await api("releve", {listes: etat.listes.map(l => l.cle).filter(k => !ignorees.has(k)), tout: modeReleve === "tout",
       manuel: $("#manuel").checked, fond: $("#fond").checked, delai: parseInt($("#delai").value) || 30});
-    lues = 0; $("#journal").textContent = ""; enCours = true; suivre();
+    lues = 0; $("#journal").textContent = ""; enCours = true; await suivre(); scrollTo(0, 0);
   } catch (e) { info(e.message, true); boutonsLancer.forEach(x => x.disabled = false); }
-});
+};
 $("#stop").onclick = tenter(async () => { await api("releve/stop", {}); suivre(); });
 $("#connecte").onclick = tenter(async () => { await api("releve/connecte", {}); suivre(); });
 async function suivre() {
@@ -778,7 +891,7 @@ async function suivre() {
     if (r.n < lues) { lues = 0; $("#journal").textContent = ""; return suivre(); }
     lues = r.n;
     if (r.lignes.length) {
-      const j = $("#journal"); j.append(r.lignes.join("\n") + "\n"); j.scrollTop = j.scrollHeight;
+      const j = $("#journal"); j.append(r.lignes.join("\n") + "\n"); j.scrollTop = j.scrollHeight; $("#etape-releve").textContent = r.lignes.at(-1).trim();
     }
     const change = !travail || travail.en_cours !== r.en_cours;
     travail = r; montrerSuivi(); noterAjouts(r);
@@ -793,6 +906,8 @@ async function suivre() {
     $("#voyant").className = "petit doux";
     $("#voyant").textContent = r.en_cours ? `${{panier: "Ajout au panier", ventes: "Lecture des ventes", prix: "Modification des prix"}[r.genre] || "Relevé"} en cours${r.total ? ` : ${r.fait}/${r.total}` : ""}` : "";
     const fini = enCours && !r.en_cours;
+    $("#aide-releve").textContent = r.en_cours && !r.connexion && r.genre !== "panier" && lancement.fond ? "Une notification te dit quand tu peux faire autre chose, et te rappelle s'il faut revenir." : "";
+    if (fini && !r.reussi) $("#detail-journal").open = true;     // les lignes marquées d'un « ! » s'y trouvent
     enCours = r.en_cours;
     if (fini && r.genre === "panier") dire(r.reussi ? "Toutes les cartes sont dans ton panier Cardmarket." : "Certaines cartes n'ont pas été ajoutées : regarde le journal.");
     else if (fini && TITRES[r.genre]) { dire(TITRES[r.genre][r.reussi ? 1 : 2] + "."); if (ventes) await chargerVentes(); }
@@ -854,13 +969,20 @@ $("#k-depart").onclick = () => { reglagesK = structuredClone(DEPART_K); remplirK
 function remplirK() {
   for (const k of CHAMPS_K) $("#k-" + k).value = reglagesK[k] || (SANS_LIMITE.includes(k) ? "" : 0);
   $("#k-reverses").value = reglagesK.reverses; $("#k-nouveaux").checked = reglagesK.nouveaux;
-  $("#k-bonus").replaceChildren(...ETATS_CARTE.filter(e => e !== "PO").reverse().map(e => h("label", {}, `${e} `, h("input", {type: "number", min: 0.1, max: 20, step: 0.05, value: reglagesK.bonus[e], style: "width:4.8rem",
+  $("#k-bonus").replaceChildren(...ETATS_CARTE.filter(e => e !== "PO").reverse().map(e => h("label", {}, `${e} `, h("input", {type: "number", min: 0.1, max: 20, step: 0.05, value: reglagesK.bonus[e], style: "width:5.5rem",
     onchange: x => { reglagesK.bonus[e] = Math.max(0.1, parseFloat(x.target.value) || 1); noterK(); }}), "€")));
+  pucesColis();
   menuK("listes", "Liste", "toutes", etat.listes.map(l => [l.cle, l.nom]));
   menuK("etats", "États achetés", "tous", ETATS_CARTE.map(e => [e, e]));
 }
 /* Tout changement relance le calcul, une fois que tu as fini de cliquer. */
-function noterK() { garder("colis", reglagesK); clearTimeout(attenteCalcul); attenteCalcul = setTimeout(tenter(chercherColis), 500); }
+function noterK() { garder("colis", reglagesK); pucesColis(); clearTimeout(attenteCalcul); attenteCalcul = setTimeout(tenter(chercherColis), 500); }
+function pucesColis() {
+  const r = reglagesK, noms = etat.listes.filter(l => r.listes.includes(l.cle)).map(l => l.nom);
+  puces("#k-puces", [r.budget ? `Budget ${euros(r.budget)}` : "Budget libre", fourchette(r.prix_min, r.prix_max, "Cartes"), noms.length ? noms.length > 2 ? `${noms.length} listes` : noms.join(", ") : "Toutes les listes", r.etats.length ? r.etats.join(", ") : "Tous les états",
+    {sans: "Sans Reverse", seules: "Reverse seulement"}[r.reverses], r.gain ? `Gain d'au moins ${euros(r.gain)}` : "", r.cartes_min > 1 ? `${r.cartes_min} cartes par colis` : "", r.colis_max ? `${r.colis_max} colis au plus` : "",
+    r.nouveaux && !reglages.sans_nouveaux ? "" : "Sans nouveaux vendeurs", reglages.exclus.length ? `${pluriel(reglages.exclus.length, "vendeur")} exclu${reglages.exclus.length > 1 ? "s" : ""}` : ""]);
+}
 function menuK(k, titre, tout, choix) {
   const menu = $("#k-" + k), titrer = () => {
     const noms = choix.filter(([v]) => reglagesK[k].includes(v)).map(([, n]) => n);
@@ -908,63 +1030,88 @@ function commander(c) {
   for (const x of c.lignes) sansAchat.set(chemin(x.lien), {nom: x.carte, quoi: "commandee", date: aujourdhui()});
   noterSansAchat(); dire(`${pluriel(c.lignes.length, "carte")} de ${c.nom} : déjà commandées, je ne les propose plus.`); return libererColis(c);
 }
+let horsColis = new Set(), colisChoisi = null;                 // cartes décochées dans les colis proposés ; carte affichée à droite
+/* Le colis sans les cartes décochées : prix, port et gain à jour. */
+function colisCoche(c) {
+  const lignes = c.lignes.filter(x => !horsColis.has(cleAchat(c, x)));
+  if (lignes.length === c.lignes.length) return {...c, lignes};
+  const somme = (l, f) => l.reduce((s, x) => s + f(x) * x.quantite, 0), prix = somme(lignes, x => x.prix), envoi = lignes.length ? envoiPour(c, somme(lignes, () => 1), prix) : null;
+  const port = envoi ? envoi.cout : lignes.length ? c.port : 0, sorties = c.lignes.filter(x => !lignes.includes(x));
+  return {...c, lignes, prix, valeur: somme(lignes, x => x.valeur), port, envoi: envoi ? envoi.nom : c.envoi, gain: c.gain - somme(sorties, x => x.valeur - x.prix) + c.port - port};
+}
+function detailColis(c, x, garde) {
+  colisChoisi = cleAchat(c, x);
+  const sous = x.valeur - x.prix;
+  $("#detail-colis").replaceChildren(h("div", {className: "bloc detail"}, enTeteDetail(x, c.nom, `${euros(Math.abs(sous))} ${sous < 0 ? "au-dessus de" : "sous"} sa valeur de ${euros(x.valeur)}`),
+    x.commentaire ? mot({commentaire: x.commentaire, defauts: []}) : "",
+    h("div", {}, h("h4", {style: "margin-bottom:.4rem"}, "Les offres les moins chères"), listeOffres(x, x.ailleurs)),
+    actionsOffre(x, c.nom, garde ? h("button", {title: "La carte pourra être reprise chez un autre vendeur", onclick: tenter(() => retirerDuColis(c, x))}, "Retirer du colis") : menuCote(x)),
+    histoMini(x)));
+}
 function dessinerColis() {
-  const zone = $("#zone-colis"), r = resColis;
-  if (!r) return zone.replaceChildren(h("div", {className: "bloc doux"}, etat.cartes.some(c => c.releve) ? "Calcul en cours…" : "Relève d'abord une liste."));
+  const zone = $("#zone-colis"), r = resColis, titre = $("#h-colis");
+  pucesColis();
+  if (!r) { titre.textContent = "Colis à prendre"; $("#detail-colis").replaceChildren(); return zone.replaceChildren(h("div", {className: "bloc doux"}, etat.cartes.some(c => c.releve) ? "Calcul en cours…" : "Relève d'abord une liste.")); }
   const neuves = c => c.lignes.filter(x => x.evolution && x.evolution[0] !== "hausse").length;
   const tri = {gain: (a, b) => b.gain - a.gain, pct: (a, b) => b.gain / b.valeur - a.gain / a.valeur, cartes: (a, b) => b.lignes.length - a.lignes.length || b.gain - a.gain, total: (a, b) => a.prix + a.port - b.prix - b.port,
     nouveau: (a, b) => neuves(b) - neuves(a) || b.gain - a.gain}[triColis];
-  const tous = [...r.gardes, ...[...r.colis].sort(tri)], estGarde = c => r.gardes.includes(c), somme = f => tous.reduce((s, c) => s + f(c), 0), nb = somme(c => c.lignes.reduce((s, x) => s + x.quantite, 0));
+  const tous = [...r.gardes, ...[...r.colis].sort(tri)], estGarde = c => r.gardes.includes(c), coches = new Map(tous.map(c => [c, colisCoche(c)])), pris = [...coches.values()].filter(c => c.lignes.length);
+  const somme = f => pris.reduce((s, c) => s + f(c), 0), nb = somme(c => c.lignes.reduce((s, x) => s + x.quantite, 0));
+  titre.textContent = pris.length ? `${pris.length} colis à prendre pour ${euros(somme(c => c.prix + c.port))}` : tous.length ? "Aucune carte cochée" : "Aucun colis à prendre aujourd'hui";
   const autre = ([p, e, rev]) => `${e}${rev ? " Rev." : ""} ${p.toLocaleString("fr-FR", {minimumFractionDigits: 2})}`;
-  const colis = c => h("div", {className: "bloc" + (estGarde(c) ? " garde" : "")},
-    h("div", {className: "rang"}, h("h3", {}, lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(c.nom)}/Offers/Singles`, c.nom)),
-      c.nouveau ? h("span", {className: "puce attention"}, `Nouveau, ${c.ventes === "" ? "ventes inconnues" : pluriel(+c.ventes, "vente")}`) : h("span", {className: "doux petit"}, c.ventes === "" ? "" : pluriel(+c.ventes, "vente")),
-      estGarde(c) ? h("span", {className: "puce attention"}, "gardé") : "",
-      h("span", {className: "puce avis oui"}, `gain ${euros(c.gain)} (${c.valeur ? Math.round(c.gain / c.valeur * 100) : 0} %)`),
-      h("strong", {className: "pousse n"}, `${pluriel(c.lignes.length, "carte")}, ${euros(c.prix + c.port)}`), h("span", {className: "doux petit"}, `dont ${c.envoi} ${euros(c.port)}`),
-    ),
-    h("div", {className: "rang", style: "margin:.4rem 0"},
-      estGarde(c) ? h("button", {title: "Laisse de nouveau le calcul modifier ce colis", onclick: tenter(() => libererColis(c))}, "Ne plus garder")
-        : h("button", {title: "Fige ce colis, par exemple le temps d'une réponse du vendeur : le calcul s'adapte autour", onclick: tenter(() => garderColis(c))}, "Garder ce colis"),
-      h("button", {title: "Tu as passé la commande : ses cartes ne sont plus proposées", onclick: tenter(() => commander(c))}, "C'est commandé"),
-      estGarde(c) ? "" : h("button", {className: "lien petit", title: "Recalculer sans ce vendeur, ici et dans le module Panier", onclick: () => { reglages.exclus = [...reglages.exclus, c.nom]; changer(); tenter(chercherColis)(); }}, "Exclure ce vendeur")),
-    (c.disparues || []).length ? h("p", {className: "petit erreur"}, `Plus en vente ou écartée : ${c.disparues.join(", ")}. Le reste du colis est gardé.`) : "",
-    (c.changees || []).length ? h("p", {className: "petit"}, h("span", {className: "puce attention"}, "prix changé"), ` ${c.changees.join(", ")}`) : "",
-    h("div", {className: "defile"}, h("table", {}, entete(["Carte", ">Prix", ">Valeur", "Ailleurs (€)", ""]), h("tbody", {}, c.lignes.map(x => h("tr", {className: achetees.has(cleAchat(c, x)) ? "fait" : ""},
-      h("td", {}, lien(x.lien, x.carte), " ", h("span", {className: "puce"}, x.etat + (x.reverse ? " · Reverse" : "")), puceVerif(x.verif), puceEvolution(x.evolution), x.affaire ? "" : h("span", {className: "doux petit"}, " complément"),
-        h("div", {className: "doux petit"}, `${nomsListes(x.lien)} · ${x.langue} · prix du ${x.releve.slice(0, 5)}`), mot({commentaire: x.commentaire, defauts: []})),
-      h("td", {className: "n"}, x.quantite > 1 ? `${x.quantite} × ` : "", euros(x.prix)), h("td", {className: "n"}, euros(x.valeur), h("div", {className: "doux petit"}, signe(x.prix - x.valeur))),
-      h("td", {className: "petit"}, x.ailleurs.map(autre).join(" · ")),
-      h("td", {className: "n"}, menuCorriger({...x, nom: x.carte, vendeur: c.nom}), h("div", {style: "margin-top:.3rem"}, estGarde(c) ? h("button", {className: "lien petit", title: "La carte pourra être reprise chez un autre vendeur", onclick: tenter(() => retirerDuColis(c, x))}, "Retirer du colis") : menuCote(x)))))))),
-    boutonRemplir(c.lignes.map(x => ({cle: cleAchat(c, x), nom: x.carte, lien: x.lien, vendeur: c.nom, etat: x.etat, langue: x.langue, reverse: x.reverse, prix: x.prix, quantite: x.quantite}))));
+  const lignesTous = tous.flatMap(c => c.lignes.map(x => [c, x])), choisi = lignesTous.find(([c, x]) => cleAchat(c, x) === colisChoisi) || lignesTous[0];
+  const colis = c => {
+    const k = coches.get(c), garde = estGarde(c);
+    return h("div", {className: "bloc table"},
+      h("div", {className: "haut rang"},
+        h("div", {}, h("h3", {}, lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(c.nom)}/Offers/Singles`, c.nom)),
+          h("span", {className: "doux"}, `${c.ventes === "" ? "ventes inconnues" : pluriel(+c.ventes, "vente")}${k.lignes.length ? `, ${k.envoi.charAt(0).toLowerCase() + k.envoi.slice(1)} ${euros(k.port)}` : ""}`)),
+        c.nouveau ? h("span", {className: "puce attention"}, "nouveau vendeur") : "", garde ? h("span", {className: "puce attention"}, "gardé") : "",
+        h("div", {className: "pousse n"}, h("div", {className: "total"}, k.lignes.length ? euros(k.prix + k.port) : "–"), h("div", {className: "doux"}, !k.lignes.length ? "" : k.gain > 0 ? `${euros(k.gain)} de gain` : h("span", {className: "baisse"}, "pas rentable ainsi"))),
+        boutonRemplir(k.lignes.map(x => ({cle: cleAchat(c, x), nom: x.carte, lien: x.lien, vendeur: c.nom, etat: x.etat, langue: x.langue, reverse: x.reverse, prix: x.prix, quantite: x.quantite})))),
+      (c.disparues || []).length ? h("p", {className: "petit erreur", style: "padding:0 1.25rem"}, `Plus en vente ou écartée : ${c.disparues.join(", ")}. Le reste du colis est gardé.`) : "",
+      (c.changees || []).length ? h("p", {className: "petit", style: "padding:0 1.25rem"}, h("span", {className: "puce attention"}, "prix changé"), ` ${c.changees.join(", ")}`) : "",
+      h("div", {className: "defile"}, h("table", {}, entete(["", "Carte", "Autres offres (en jaune, celle-ci)", ">Valeur", ">Prix"]), h("tbody", {}, c.lignes.map(x => {
+        const cle = cleAchat(c, x), fait = achetees.has(cle);
+        return h("tr", {className: [cle === (choisi && cleAchat(...choisi)) ? "choisi" : "", horsColis.has(cle) ? "hors" : ""].join(" ").trim()},
+          h("td", {className: "coche"}, h("input", {type: "checkbox", checked: !horsColis.has(cle), "data-foyer": "colis" + cle, "aria-label": `Prendre ${x.carte}`, onchange: e => { e.target.checked ? horsColis.delete(cle) : horsColis.add(cle); enGardantFoyer(dessinerColis); }})),
+          h("td", {className: "carte"}, boutonNom(x.carte, `${x.etat}${x.reverse ? " Reverse" : ""}, ${nomsListes(x.lien)}${x.affaire ? "" : ", complément"}`,
+            [puceVerif(x.verif), puceEvolution(x.evolution), fait ? h("span", {className: "puce"}, "dans le panier") : "", x.commentaire ? h("span", {className: "puce", title: x.commentaire}, "commentaire") : ""], () => detailColis(c, x, garde))),
+          h("td", {}, frise(x.prix, x.ailleurs.map(a => [a[0], texteOffre(a)]))),
+          h("td", {className: "n doux"}, euros(x.valeur)), h("td", {className: "n fort-prix"}, x.quantite > 1 ? `${x.quantite} × ` : "", euros(x.prix)));
+      })))),
+      h("div", {className: "bas rang"},
+        garde ? h("button", {title: "Laisse de nouveau le calcul modifier ce colis", onclick: tenter(() => libererColis(c))}, "Ne plus garder")
+          : h("button", {disabled: !k.lignes.length, title: "Fige les cartes cochées de ce colis, par exemple le temps d'une réponse du vendeur : le calcul s'adapte autour", onclick: tenter(() => garderColis(k))}, "Garder ce colis"),
+        h("button", {disabled: !k.lignes.length, title: "Tu as passé la commande : ses cartes cochées ne sont plus proposées", onclick: tenter(() => commander(k))}, "C'est commandé"),
+        garde ? "" : h("button", {className: "lien pousse", title: "Recalculer sans ce vendeur, ici et dans le module Panier", onclick: () => { reglages.exclus = [...reglages.exclus, c.nom]; changer(); tenter(chercherColis)(); }}, "Exclure ce vendeur")));
+  };
   const RAISON = {"sans repère": "moins de 3 vendeurs, pas de prix de référence", port: "une bonne offre existe, mais le port mange le gain, ou tes limites sont atteintes", prix: "prix alignés"};
   const choixTri = h("select", {onchange: e => { triColis = e.target.value; dessinerColis(); }}, [["gain", "gain en €"], ["pct", "gain en %"], ["cartes", "nombre de cartes"], ["total", "prix du colis"], ["nouveau", "nouveautés d'abord"]].map(([v, t]) => h("option", {value: v}, t)));
   choixTri.value = triColis;
-  zone.replaceChildren(h("div", {className: "bloc"},
-      h("div", {className: "rang"}, h("span", {className: "total"}, euros(somme(c => c.prix + c.port))), h("span", {}, `${pluriel(nb, "carte")} en ${tous.length} colis, dont ${euros(somme(c => c.port))} de port`),
-        h("span", {className: "puce" + (r.optimal ? "" : " attention")}, r.optimal ? "Meilleur choix avec ces réglages" : "Calcul interrompu, pas forcément le meilleur"), h("label", {className: "pousse"}, "Trier par ", choixTri)),
-      h("p", {className: "doux petit"}, `Avant d'acheter, demande une photo si l'enjeu en vaut la peine, puis utilise « Corriger » : l'offre est écartée ou jugée sur son vrai état, et tout se recalcule.`
-        + (r.commentaires ? " Les offres dont le commentaire annonce un défaut sont écartées d'office." : " Commentaires des vendeurs absents : refais un relevé, sinon une carte détruite peut passer pour une affaire.")),
-      r.depasse ? h("p", {className: "erreur"}, "Les colis gardés dépassent déjà ton budget : je n'en propose pas d'autre.") : "",
-      sansAchat.size ? h("details", {className: "petit"}, h("summary", {}, `${pluriel(sansAchat.size, "carte")} mise${sansAchat.size > 1 ? "s" : ""} de côté`),
-        [["jour", "Pas aujourd'hui"], ["jamais", "Jamais"], ["commandee", "Déjà commandées ou obtenues"]].map(([q, t]) => [t, [...sansAchat].filter(([, v]) => v.quoi === q)]).filter(([, l]) => l.length).map(([t, l]) => h("p", {}, `${t} : `,
-          ...l.map(([c, v]) => h("button", {className: "lien petit", title: "Proposer de nouveau cette carte", onclick: tenter(() => { sansAchat.delete(c); noterSansAchat(); return chercherColis(); })}, v.nom + " ✕"))))) : ""),
+  zone.replaceChildren(
+    tous.length ? h("div", {className: "rang"}, h("span", {}, `${pluriel(nb, "carte")}, dont ${euros(somme(c => c.port))} de port`),
+      r.optimal ? "" : h("span", {className: "puce attention"}, "Calcul interrompu, pas forcément le meilleur"), tous.length > 1 ? h("label", {className: "pousse"}, "Trier par ", choixTri) : "") : "",
+    r.commentaires ? "" : h("p", {className: "doux petit", style: "margin:0"}, "Commentaires des vendeurs absents : refais un relevé, sinon une carte détruite peut passer pour une affaire."),
+    r.depasse ? h("p", {className: "erreur"}, "Les colis gardés dépassent déjà ton budget : je n'en propose pas d'autre.") : "",
     ...(tous.length ? tous.map(colis) : [h("div", {className: "bloc"}, "Aucun colis ne vaut le coup avec ces réglages. Tu peux attendre, ou baisser les seuils.")]),
-    h("details", {className: "bloc", open: attenteOuverte, ontoggle: e => { attenteOuverte = e.target.open; }}, h("summary", {}, h("strong", {}, `En attente : ${pluriel(r.attente.length, "carte")}`), h("span", {className: "doux"}, ", les plus proches de leur prix cible d'abord")),
-      h("div", {className: "defile"}, h("table", {}, entete(["Carte", "Offre la plus proche", "J'achète sous (€)", "Pourquoi attendre", ""]), h("tbody", {}, r.attente.slice(0, attenteVue).map(a => h("tr", {},
-        h("td", {}, lien(a.lien, a.carte), h("div", {className: "doux petit"}, nomsListes(a.lien))),
+    h("details", {className: "bloc", open: attenteOuverte, ontoggle: e => { attenteOuverte = e.target.open; }}, h("summary", {}, h("strong", {}, `${pluriel(r.attente.length, "carte")} à attendre, avec leur prix cible`)),
+      h("div", {className: "defile", style: "margin-top:.6rem"}, h("table", {}, entete(["Carte", "Offre la plus proche", "J'achète sous (€)", "Pourquoi attendre", ""]), h("tbody", {}, r.attente.slice(0, attenteVue).map(a => h("tr", {},
+        h("td", {}, h("strong", {}, lien(a.lien, a.carte)), h("div", {className: "doux petit"}, nomsListes(a.lien))),
         h("td", {}, a.proche ? [`${a.proche[1]}${a.proche[3] ? " Reverse" : ""} à ${euros(a.proche[0])}`, h("div", {className: "doux petit"}, `chez ${a.proche[2]}, ${pluriel(a.vendeurs, "vendeur")}`)] : "aucune offre"),
         h("td", {className: "petit"}, ["PO", "PL", "LP", "GD", "EX"].filter(e => a.cibles[e] > 0).map(e => autre([a.cibles[e], e])).join(" · ") || "–"),
         h("td", {className: "petit doux"}, a.rapport !== null && a.rapport <= 1 && a.raison === "prix" ? "bonne offre, mais écartée par tes filtres ou tes limites" : RAISON[a.raison], a.rapport > 1 ? ` (il faudrait ${Math.round((1 - 1 / a.rapport) * 100)} % de moins)` : ""),
         h("td", {className: "n"}, menuCote(a))))))),
-      r.attente.length > attenteVue ? h("button", {onclick: () => { attenteVue += 100; dessinerColis(); }}, `Voir plus (encore ${r.attente.length - attenteVue})`) : ""));
+      r.attente.length > attenteVue ? h("button", {onclick: () => { attenteVue += 100; dessinerColis(); }}, `Voir plus (encore ${r.attente.length - attenteVue})`) : ""),
+    sansAchat.size ? h("details", {className: "bloc"}, h("summary", {}, `${pluriel(sansAchat.size, "carte")} mise${sansAchat.size > 1 ? "s" : ""} de côté`),
+      [["jour", "Pas aujourd'hui"], ["jamais", "Jamais"], ["commandee", "Déjà commandées ou obtenues"]].map(([q, t]) => [t, [...sansAchat].filter(([, v]) => v.quoi === q)]).filter(([, l]) => l.length).map(([t, l]) => h("p", {}, `${t} : `,
+        ...l.map(([c, v]) => h("button", {className: "lien petit", title: "Proposer de nouveau cette carte", onclick: tenter(() => { sansAchat.delete(c); noterSansAchat(); return chercherColis(); })}, v.nom + " ✕"))))) : "");
+  if (choisi) detailColis(...choisi, estGarde(choisi[0])); else $("#detail-colis").replaceChildren();
 }
 let attenteOuverte = false;
 
 /* ---------- nouveautés et historique */
 let resNouv = null, joursN = +lire("nouveautes-jours", 0) || 0;
-$("#n-jours").value = joursN;
-$("#n-jours").onchange = e => { joursN = +e.target.value; garder("nouveautes-jours", joursN); resNouv = null; tenter(montrerNouveautes)(); };
 const jourMois = d => `${d.slice(8, 10)}/${d.slice(5, 7)}`, dateHeure = d => `${jourMois(d)} à ${d.slice(11, 16)}`;
 async function montrerNouveautes() {
   if (!etat.modes.length) return;                              // page pas encore chargée : chargerEtat rappelle
@@ -975,31 +1122,49 @@ const autrePrix = ([p, e, rev]) => `${e}${rev ? " Rev." : ""} ${p.toLocaleString
 const celluleN = (x, plus) => h("td", {}, lien(x.lien, x.carte), " ", x.etat ? h("span", {className: "puce"}, x.etat + (x.reverse ? " · Reverse" : "")) : "", x.verif !== undefined ? puceVerif(x.verif) : "",
   h("div", {className: "doux petit"}, nomsListes(x.lien) + " · ", h("button", {className: "lien petit", onclick: tenter(() => montrerHistorique(x))}, "historique")), plus || "");
 const puceEvolution = e => !e ? "" : h("span", {className: "puce" + (e[0] === "hausse" ? " attention" : " avis oui"), style: "margin-left:.3rem", title: `Vue au relevé du ${dateHeure(e[2])}`}, e[0] === "nouvelle" ? "nouveau" : `${e[0]} : avant ${euros(e[1])}`);
+const PERIODES = [[0, "Dernier relevé"], [7, "7 jours"], [30, "30 jours"], [90, "90 jours"]];
+function dessinerPeriodes() {
+  $("#n-jours").replaceChildren(...PERIODES.map(([n, t]) => h("button", {"aria-pressed": String(n === joursN), onclick: () => { joursN = n; garder("nouveautes-jours", n); resNouv = null; dessinerPeriodes(); tenter(montrerNouveautes)(); }}, t)));
+}
+dessinerPeriodes();
+let nouvChoisie = null;
+const cleNouv = x => [x.lien, x.vendeur, x.etat, x.reverse, x.prix].join("|");
+function detailNouveaute(x) {
+  nouvChoisie = cleNouv(x);
+  $("#detail-nouveautes").replaceChildren(h("div", {className: "bloc detail"}, enTeteDetail(x, x.vendeur, `${euros(x.valeur - x.prix)} sous sa valeur de ${euros(x.valeur)}`),
+    x.nouveau ? h("div", {}, h("span", {className: "puce attention"}, "nouveau vendeur")) : "", x.commentaire ? mot({commentaire: x.commentaire, defauts: []}) : "",
+    histoMini(x), h("div", {}, h("h4", {style: "margin-bottom:.4rem"}, "Les offres les moins chères"), listeOffres(x, x.ailleurs)),
+    h("div", {className: "actions"}, h("button", {className: "fort", onclick: () => aller("colis")}, "Voir les colis à prendre")), actionsOffre(x, x.vendeur, menuCote(x))));
+}
 function dessinerNouveautes() {
-  const r = resNouv, zone = $("#zone-nouveautes");
-  if (!r.premier) return zone.replaceChildren(h("div", {className: "bloc doux"}, "L'historique est vide : fais un premier relevé."));
+  const r = resNouv, zone = $("#zone-nouveautes"), titre = $("#h-nouveautes"), seul = (texte, classe = "") => { titre.textContent = "Nouveautés"; $("#detail-nouveautes").replaceChildren(); zone.replaceChildren(h("div", {className: "bloc " + classe}, texte)); };
+  if (!r.premier) return seul("L'historique est vide : fais un premier relevé.", "doux");
   $("#n-info").textContent = `Historique du ${dateHeure(r.premier)} au ${dateHeure(r.dernier)}. ${r.comparees} carte${r.comparees > 1 ? "s" : ""} sur ${r.cartes} comparable${r.comparees > 1 ? "s" : ""}.`;
-  if (!r.comparees) return zone.replaceChildren(h("div", {className: "bloc"}, "Il faut au moins deux relevés d'une même carte pour voir ce qui change. Celui que tu as déjà sert de point de départ : les nouveautés apparaîtront après le prochain."));
-  const bloc = (titre, aide, liste, tete, ligne) => h("div", {className: "bloc"}, h("h2", {}, `${titre} (${liste.length})`), h("p", {className: "doux petit"}, aide),
-    liste.length ? h("div", {className: "defile"}, h("table", {}, entete(tete), h("tbody", {}, liste.slice(0, 60).map(ligne)))) : h("p", {}, "Rien sur cette période."), liste.length > 60 ? h("p", {className: "doux petit"}, `Les 60 premières sur ${liste.length}.`) : "");
+  if (!r.comparees) return seul("Il faut au moins deux relevés d'une même carte pour voir ce qui change. Celui que tu as déjà sert de point de départ : les nouveautés apparaîtront après le prochain.");
+  titre.textContent = r.affaires.length ? `${pluriel(r.affaires.length, "affaire")} apparue${r.affaires.length > 1 ? "s" : ""}` : "Aucune affaire nouvelle";
+  const choisie = r.affaires.find(x => cleNouv(x) === nouvChoisie) || r.affaires[0];
+  const bloc = (titre, aide, liste, tete, ligne) => h("div", {className: "bloc table"}, h("div", {className: "haut"}, h("h2", {}, `${titre} (${liste.length})`), h("p", {className: "doux"}, aide), liste.length ? "" : h("p", {}, "Rien sur cette période.")),
+    liste.length ? h("div", {className: "defile"}, h("table", {}, entete(tete), h("tbody", {}, liste.slice(0, 60).map(ligne)))) : "", liste.length > 60 ? h("p", {className: "doux petit bas"}, `Les 60 premières sur ${liste.length}.`) : "");
   zone.replaceChildren(
-    bloc("Affaires nouvelles", "Offres apparues, ou dont le prix a baissé, et nettement sous la valeur de la carte. Le port n'est pas compté : « Colis à prendre » dit si elles valent une commande.", r.affaires, ["Carte", "Vendeur", ">Prix", ">Valeur", "Ailleurs (€)", ""], x => h("tr", {},
-      celluleN(x, mot({commentaire: x.commentaire, defauts: []})), h("td", {}, x.vendeur, x.nouveau ? h("span", {className: "puce attention", style: "margin-left:.4rem"}, "nouveau vendeur") : ""),
-      h("td", {className: "n"}, euros(x.prix), h("div", {}, puceEvolution([x.type, x.avant, x.date]))), h("td", {className: "n"}, euros(x.valeur), h("div", {className: "doux petit"}, signe(x.prix - x.valeur))),
-      h("td", {className: "petit"}, x.ailleurs.map(autrePrix).join(" · ")), h("td", {className: "n"}, menuCorriger({...x, nom: x.carte}), h("div", {style: "margin-top:.3rem"}, menuCote(x))))),
-    bloc("Affaires parties", "Offres nettement sous la valeur qui ont disparu : vendues, ou retirées par le vendeur. Utile pour voir à quel prix les cartes partent.", r.parties, ["Carte", "Vendeur", ">Prix", ">Valeur", "Vue"], x => h("tr", {},
-      celluleN(x), h("td", {}, x.vendeur), h("td", {className: "n"}, euros(x.prix)), h("td", {className: "n"}, euros(x.valeur)), h("td", {className: "petit doux"}, `du ${jourMois(x.debut)}, partie le ${jourMois(x.fin)}`))),
+    bloc("Affaires apparues", "Nouvelles offres ou prix baissés, nettement sous la valeur de la carte. Le port n'est pas compté : « Colis à prendre » dit si elles valent une commande.", r.affaires, ["Carte", "Ce qui a changé", "Autres offres (en jaune, celle-ci)", ">Valeur", ">Prix"], x => h("tr", {className: x === choisie ? "choisi" : ""},
+      h("td", {className: "carte"}, boutonNom(x.carte, `${x.etat}${x.reverse ? " Reverse" : ""}, ${x.vendeur}`, [puceVerif(x.verif), x.nouveau ? h("span", {className: "puce attention"}, "nouveau vendeur") : ""], () => detailNouveaute(x))),
+      h("td", {title: `Vue au relevé du ${dateHeure(x.date)}`}, h("strong", {className: x.type === "nouvelle" ? "hausse" : "baisse"}, x.type === "nouvelle" ? "Nouvelle offre" : `Baisse, avant ${euros(x.avant)}`)),
+      h("td", {}, frise(x.prix, x.ailleurs.map(a => [a[0], texteOffre(a)]))),
+      h("td", {className: "n doux"}, euros(x.valeur)), h("td", {className: "n fort-prix"}, euros(x.prix)))),
+    bloc("Affaires parties", "Vendues, ou retirées par le vendeur. Elles montrent à quel prix les cartes partent.", r.parties, ["Carte", "Vendeur", "Vue", ">Valeur", ">Prix"], x => h("tr", {},
+      celluleN(x), h("td", {}, x.vendeur), h("td", {className: "petit doux"}, `du ${jourMois(x.debut)}, partie le ${jourMois(x.fin)}`), h("td", {className: "n doux"}, euros(x.valeur)), h("td", {className: "n fort-prix"}, euros(x.prix)))),
     bloc("Cartes dont la valeur bouge", "Valeur d'une PO, hors port, d'après le troisième vendeur le moins cher. Seuls les changements d'au moins 10 % sont affichés.", r.tendances, ["Carte", ">Avant", ">Maintenant", ">Évolution"], x => h("tr", {},
-      celluleN(x), h("td", {className: "n"}, euros(x.avant)), h("td", {className: "n"}, euros(x.apres)), h("td", {className: "n"}, h("span", {className: "puce" + (x.pct < 0 ? " avis oui" : " attention")}, `${x.pct > 0 ? "+" : "−"}${Math.abs(x.pct)} %`)))));
+      celluleN(x), h("td", {className: "n"}, euros(x.avant)), h("td", {className: "n"}, euros(x.apres)), h("td", {className: "n"}, h("strong", {className: x.pct < 0 ? "hausse" : "baisse"}, `${x.pct > 0 ? "+" : "−"}${Math.abs(x.pct)} %`)))));
+  choisie ? detailNouveaute(choisie) : $("#detail-nouveautes").replaceChildren();
 }
 /* Le prix le plus bas de chaque état, relevé après relevé. */
 async function montrerHistorique(x) {
-  const r = await api("historique", {lien: x.lien}), n = Math.max(0, r.dates.length - 12), dates = r.dates.slice(n);
-  $("#zone-historique").replaceChildren(h("div", {className: "bloc"}, h("div", {className: "rang"}, h("h2", {style: "margin:0"}, `Historique de ${x.carte}`), h("button", {className: "pousse", onclick: () => $("#zone-historique").replaceChildren()}, "Fermer")),
+  const r = await api("historique", {lien: x.lien}), n = Math.max(0, r.dates.length - 12), dates = r.dates.slice(n), zone = $("#zone-historique");
+  zone.replaceChildren(h("div", {className: "bloc"}, h("div", {className: "rang"}, h("h2", {}, `Historique de ${x.carte}`), h("button", {className: "pousse", onclick: () => { zone.hidden = true; }}, "Fermer")),
     h("p", {className: "doux petit"}, `Prix le plus bas de chaque état à chaque relevé, en €.${n ? " Les 12 derniers relevés." : ""}`),
     h("div", {className: "defile"}, h("table", {}, entete(["État", ...dates.map(d => ">" + jourMois(d))]), h("tbody", {}, r.series.map(s => h("tr", {}, h("td", {}, s.etat + (s.reverse ? " Reverse" : "")),
       s.prix.slice(n).map((p, i, l) => h("td", {className: "n"}, p === null ? "–" : p.toLocaleString("fr-FR", {minimumFractionDigits: 2}), i && p !== null && l[i - 1] !== null && Math.abs(p - l[i - 1]) > 0.005 ? (p < l[i - 1] ? " ↓" : " ↑") : "")))))))));
-  $("#zone-historique").scrollIntoView({block: "center"});
+  zone.hidden = false; zone.scrollIntoView({block: "center"});
 }
 
 /* ---------- bonnes affaires */
@@ -1016,7 +1181,7 @@ if (lire("criteres-affaires", {}).signaux && !("etat_max" in lire("criteres-affa
 let proximite = {euros: 1, pct: 50, fois: 2, ...lire("meilleur-etat", {})};     // meilleur état à peine plus cher : appliqué dans la page
 for (const k of ["euros", "pct", "fois"]) {
   $("#a-mieux_" + k).value = proximite[k];
-  $("#a-mieux_" + k).onchange = e => { proximite[k] = Math.max(0, parseFloat(e.target.value) || 0); garder("meilleur-etat", proximite); combien = 50; dessinerAffaires(); };
+  $("#a-mieux_" + k).onchange = e => { proximite[k] = Math.max(0, parseFloat(e.target.value) || 0); garder("meilleur-etat", proximite); combien = 50; pucesAffaires(); dessinerAffaires(); };
 }
 let parColis = Math.max(1, +lire("cartes-par-colis", 3) || 3);       // cartes que tu prends d'habitude chez un même vendeur
 let carteOuverte = null;                                       // groupe dont on compare les vendeurs
@@ -1036,31 +1201,40 @@ casesSignaux.forEach(c => { c.checked = criteres.signaux.includes(c.value); c.on
   criteres.signaux = casesSignaux.filter(x => x.checked).map(x => x.value); noterCriteres(); }; });
 function noterCriteres() { garder("criteres-affaires", criteres); infoAffaires(); }
 function infoAffaires() {
-  $("#ex-etat").textContent = `(LP à 1 € : une EX est écartée au-delà de ${euros(criteres.etat_max)})`;
+  $("#ex-etat").textContent = `LP à 1 € : une EX est écartée au-delà de ${euros(criteres.etat_max)}`;
   $("#ex-reverse").textContent = `(normale à 2 € : jusqu'à ${euros(2 * (1 + criteres.reverse_plus / 100))})`;
-  $("#a-info").textContent = marche && cleMarche !== cleCriteres() ? "Tes choix ont changé : relance la recherche pour les appliquer." : "";
-  $("#a-info").hidden = !$("#a-info").textContent;
+  const change = marche && cleMarche !== cleCriteres();
+  $("#a-info").replaceChildren(...(change ? [h("span", {}, "Tes choix ont changé."), h("button", {className: "fort", onclick: tenter(() => chercherAffaires())}, "Relancer la recherche")] : []));
+  $("#a-info").hidden = !change; pucesAffaires();
+}
+function pucesAffaires() {
+  const n = criteres.signaux.length;
+  puces("#a-puces", [`Au moins ${euros(criteres.euros)} et ${nombreFr(criteres.pct)} % d'écart`, `Confirmé par ${pluriel(criteres.appuis, "vendeur")}`, proximite.fois ? `Au plus ${nombreFr(proximite.fois)} × la moins chère` : "", criteres.prix_max ? `Jusqu'à ${euros(criteres.prix_max)}` : "",
+    n < 4 ? `${pluriel(n, "type")} d'affaire sur 4` : "", reglages.sans_nouveaux ? "Sans nouveaux vendeurs" : ""]);
 }
 function montrerAffaires() {
   infoAffaires();
   if (marche) { menusAffaires(); return dessinerAffaires(); }
-  $("#filtres-affaires").hidden = true;
-  $("#zone-affaires").replaceChildren(etat.cartes.some(c => c.releve) ? "Choisis tes critères, puis lance la recherche."
-    : "Relève d'abord une liste : les affaires se cherchent dans ses offres.");
+  $("#filtres-affaires").hidden = true; $("#h-affaires").textContent = "Bonnes affaires"; $("#detail-affaires").replaceChildren();
+  const pret = etat.cartes.some(c => c.releve);
+  $("#zone-affaires").replaceChildren(h("div", {className: "bloc doux"}, rechercheA || pret && criteres.signaux.length ? "Recherche en cours…" : pret ? "Coche au moins un type de bonne affaire dans tes règles." : "Relève d'abord une liste : les affaires se cherchent dans ses offres."));
   $("#panier-affaires").replaceChildren(h("h2", {}, "Panier d'affaires"), h("p", {className: "doux"},
-    panierA.size ? `${pluriel(panierA.size, "offre")} dans ton panier. Lance la recherche pour l'afficher avec les prix du dernier relevé.` : "Coche une carte pour commencer. Il reste séparé du module Panier."));
+    panierA.size ? `${pluriel(panierA.size, "offre")} dans ton panier.` : "Coche une carte pour commencer. Il reste séparé du module Panier."));
+  if (pret && !rechercheA && criteres.signaux.length) return chercherAffaires();
 }
+let rechercheA = false;
 $("#criteres").onsubmit = e => { e.preventDefault(); return chercherAffaires(); };
 async function chercherAffaires(garderVue) {
   const bouton = $("#chercher"), cle = cleCriteres();
+  if (rechercheA) return;
   if (!criteres.signaux.length) return dire("Coche au moins un type de bonne affaire.");
-  bouton.disabled = true; bouton.textContent = "Recherche en cours…";
+  rechercheA = true; bouton.disabled = true; bouton.textContent = "Recherche en cours…"; $("#zone-affaires").classList.add("fige");
   try {
     charger(await api("affaires", {...criteres, suivi: reglages.suivi, ventes_nouveau: reglages.ventes_nouveau}));
     cleMarche = cle; if (!garderVue) { vendeurOuvert = carteOuverte = null; combien = 50; } montrerAffaires();
   } catch (erreur) {
-    $("#zone-affaires").replaceChildren(h("p", {className: "erreur"}, `La recherche a échoué : ${erreur.message}`));
-  } finally { bouton.disabled = false; bouton.textContent = "Chercher les bonnes affaires"; }
+    $("#zone-affaires").replaceChildren(h("div", {className: "bloc erreur"}, `La recherche a échoué : ${erreur.message} `, h("button", {onclick: tenter(() => chercherAffaires())}, "Réessayer")));
+  } finally { rechercheA = false; $("#zone-affaires").classList.remove("fige"); bouton.disabled = false; bouton.textContent = "Chercher les bonnes affaires"; }
 }
 function charger(d) {
   const m = {...d, offres: new Map(), groupes: new Map(), par: d.vendeurs.map(() => [])};
@@ -1183,10 +1357,10 @@ function basculer(o, oui) {
   oui ? panierA.set(o.cle, 1) : panierA.delete(o.cle);
   garder("panier-affaires", [...panierA]); dessinerAffaires();
 }
-const caseOffre = o => h("td", {style: "width:2rem"}, h("input", {type: "checkbox", checked: panierA.has(o.cle), "aria-label": `${o.carte.nom} chez ${marche.vendeurs[o.v].nom}`, onchange: e => basculer(o, e.target.checked)}));
+const caseOffre = o => h("td", {className: "coche"}, h("input", {type: "checkbox", checked: panierA.has(o.cle), "aria-label": `${o.carte.nom} chez ${marche.vendeurs[o.v].nom}`, onchange: e => basculer(o, e.target.checked)}));
 function celluleCarte(o) {
   const autre = memeCarte(o);
-  return h("td", {className: "nom"}, lien(o.carte.lien, o.carte.nom), " ", h("span", {className: "puce"}, o.etat + (o.reverse ? " · Reverse" : "")), puceVerif(o.verif), h("br"),
+  return h("td", {className: "carte"}, lien(o.carte.lien, o.carte.nom), " ", h("span", {className: "puce"}, o.etat + (o.reverse ? " · Reverse" : "")), puceVerif(o.verif), h("br"),
     h("span", {className: "doux petit"}, `${nomsListes(o.carte.lien)} · ${o.langue} · prix du ${o.carte.releve.slice(0, 5)}${o.stock > 1 ? ` · ${o.stock} en stock` : ""}`),
     mot(o), h("div", {}, menuCorriger({vendeur: marche.vendeurs[o.v].nom, nom: o.carte.nom, lien: o.carte.lien, etat: o.etat, langue: o.langue, reverse: o.reverse, prix: o.prix, verif: o.verif})), autre ? h("div", {}, h("span", {className: "puce attention"}, `déjà au panier chez ${marche.vendeurs[autre.v].nom}`)) : "");
 }
@@ -1229,9 +1403,29 @@ function dessinerAffaires() {
   for (const o of marche.offres.values()) if (o.signaux.length) { o.chere = tropChere(foisMoinsChere(o)); o.proche = meilleurEtatProche(o); }
   const v = vendeurOuvert === null ? -1 : marche.vendeurs.findIndex(x => x.nom === vendeurOuvert);
   if (carteOuverte && !marche.groupes.has(carteOuverte)) carteOuverte = null;
-  $("#filtres-affaires").hidden = v >= 0 || !!carteOuverte;
+  $("#filtres-affaires").hidden = $("#detail-affaires").hidden = v >= 0 || !!carteOuverte;
   carteOuverte ? dessinerComparaison() : v >= 0 ? dessinerVendeurAffaires(v) : dessinerListeAffaires();
   dessinerPanierAffaires();
+}
+let affaireChoisie = null;
+const blocAffaires = (...enfants) => $("#zone-affaires").replaceChildren(h("div", {className: "bloc"}, ...enfants));
+const COURT = {decroche: "que l'offre suivante", inverse: "que son état ne vaut, sous un état inférieur", reverse: "que les autres Reverse", rare: "que son prix habituel"};
+const montrerVendeur = v => { carteOuverte = null; vendeurOuvert = marche.vendeurs[v].nom; dessinerAffaires(); $("#zone-affaires").scrollIntoView({block: "nearest"}); };
+function detailAffaire(o) {
+  affaireChoisie = o.cle;
+  const v = marche.vendeurs[o.v], x = {carte: o.carte.nom, lien: o.carte.lien, etat: o.etat, langue: o.langue, reverse: o.reverse, prix: o.prix, verif: o.verif, releve: o.carte.releve};
+  const autres = marche.groupes.get(o.groupe).filter(p => p.v !== o.v).sort((a, b) => a.prix - b.prix).slice(0, 6).map(p => [p.prix, p.etat, p.reverse, marche.vendeurs[p.v].nom]);
+  const seul = marche.par[o.v].length === 1 && !panierA.has(o.cle) ? envoiPour(v, 1, o.prix) : null, autre = memeCarte(o);
+  $("#detail-affaires").replaceChildren(h("div", {className: "bloc detail"},
+    enTeteDetail(x, ["chez ", v.nom, v.nouveau ? h("span", {className: "puce attention", style: "margin-left:.4rem"}, "nouveau") : ""], [`${euros(o.ecart)} sous son prix de référence`, seul ? h("div", {className: "petit"}, `${euros(o.prix + seul.cout)} port compris, seule carte de tes listes chez ce vendeur`) : ""]),
+    mot(o), autre ? h("div", {}, h("span", {className: "puce attention"}, `déjà au panier chez ${marche.vendeurs[autre.v].nom}`)) : "",
+    h("div", {}, h("h4", {style: "margin-bottom:.4rem"}, "Pourquoi c'est une affaire"), ...[...celluleEcart(o).children].slice(1)),
+    h("div", {}, h("h4", {style: "margin-bottom:.4rem"}, "Les offres les moins chères"), listeOffres(x, autres), h("div", {className: "petit", style: "margin-top:.4rem"}, ...[...cellulePosition(o).children].slice(2))),
+    h("div", {className: "actions"},
+      marche.par[o.v].length > 1 && !panierA.has(o.cle) ? h("button", {className: "fort", title: "Met cette carte dans ton panier d'affaires, puis donne un avis sur les autres cartes de ce vendeur", onclick: () => { vendeurOuvert = v.nom; basculer(o, true); $("#zone-affaires").scrollIntoView({block: "nearest"}); }}, "Prendre et compléter le colis") : "",
+      h("button", {onclick: () => montrerVendeur(o.v)}, `Voir ses ${pluriel(marche.par[o.v].length, "carte")}`.replace("ses 1 carte", "sa carte")),
+      h("button", {title: "Compare les colis complets : cette carte, le port, et les autres cartes intéressantes de chaque vendeur", onclick: () => { carteOuverte = o.groupe; dessinerAffaires(); $("#zone-affaires").scrollIntoView({block: "nearest"}); }}, "Comparer les vendeurs")),
+    actionsOffre(x, v.nom), histoMini(x)));
 }
 function dessinerListeAffaires() {
   const texte = $("#a-texte").value.trim().toLowerCase(), {etats, listes, reverses} = filtresA;
@@ -1239,38 +1433,36 @@ function dessinerListeAffaires() {
   const toutes = [...marche.offres.values()].filter(o => estAffaire(o) && !marche.vendeurs[o.v].ecarte);
   const trouvees = toutes.filter(o => (!etats.length || etats.includes(o.etat)) && (!reverses || !!o.reverse === (reverses === "seules"))
     && (!liens || liens.has(o.carte.lien)) && (!texte || o.carte.nom.toLowerCase().includes(texte) || marche.vendeurs[o.v].nom.toLowerCase().includes(texte)));
+  $("#h-affaires").textContent = trouvees.length > 1 ? `${trouvees.length} bonnes affaires` : trouvees.length ? "1 bonne affaire" : "Aucune bonne affaire";
   $("#onglets-affaires").replaceChildren(...["cartes", "vendeurs"].map(k => h("button", {"aria-pressed": String(filtresA.vue === k), onclick: () => {
     filtresA.vue = k; combien = 50; garder("filtres-affaires", filtresA); dessinerAffaires(); }}, k === "cartes" ? "Par carte" : "Par vendeur")));
-  const compte = h("p", {className: "doux petit"}, trouvees.length > 1 ? `${trouvees.length} bonnes affaires` : `${trouvees.length} bonne affaire`, trouvees.length < toutes.length ? ` sur ${toutes.length}, d'après tes filtres` : "");
+  const tri = {euros: (a, b) => b.ecart - a.ecart, pct: (a, b) => b.pct - a.pct, prix: (a, b) => a.prix - b.prix}[filtresA.tri], infos = [];
+  if (trouvees.length < toutes.length) infos.push(`${trouvees.length} sur ${toutes.length}, d'après tes filtres`);
   const proches = [...marche.offres.values()].filter(o => o.proche && !marche.vendeurs[o.v].ecarte).length;
-  if (proches) compte.append(`. ${pluriel(proches, "offre")} écartée${proches > 1 ? "s" : ""} : un meilleur état coûte à peine plus`);
+  if (proches) infos.push(`${pluriel(proches, "offre")} écartée${proches > 1 ? "s" : ""} : un meilleur état coûte à peine plus`);
   const cheres = [...marche.offres.values()].filter(o => o.chere && !o.proche && !marche.vendeurs[o.v].ecarte).length;
-  if (cheres) compte.append(`. ${pluriel(cheres, "offre")} écartée${cheres > 1 ? "s" : ""} : plus de ${proximite.fois.toLocaleString("fr-FR")} × la moins chère tous états`);
-  if (!marche.commentaires) compte.append(". Commentaires des vendeurs absents : ils viendront avec le prochain relevé");
-  let lignes, table;
-  if (filtresA.vue === "cartes") {
-    const tri = {euros: (a, b) => b.ecart - a.ecart, pct: (a, b) => b.pct - a.pct, prix: (a, b) => a.prix - b.prix}[filtresA.tri];
-    lignes = Object.values(Object.groupBy(trouvees, o => o.groupe)).map(g => g.sort(premierChoix)).sort((a, b) => tri(a[0], b[0]));
-    if (trouvees.length > lignes.length) compte.prepend(`${pluriel(lignes.length, "carte")}, `);
-    const ligne = (o, b, reste) => h("tr", {className: [b ? "planb" : "", panierA.has(o.cle) ? "ajout" : ""].join(" ").trim()},
-      caseOffre(o), celluleCarte(o), h("td", {}, nomVendeur(o.v), b ? h("div", {className: "doux petit"}, "plan B") : ""), cellulePrix(o), celluleEcart(o), cellulePosition(o),
-      h("td", {className: "n"}, marche.par[o.v].length > 1 && !panierA.has(o.cle) ? h("button", {className: "fort", title: "Met cette carte dans ton panier d'affaires, puis donne un avis sur les autres cartes de ce vendeur", onclick: () => {
-        vendeurOuvert = marche.vendeurs[o.v].nom; basculer(o, true); $("#zone-affaires").scrollIntoView({block: "nearest"}); }}, "Prendre et compléter") : "", " ", boutonVendeur(o.v),
-        b ? "" : h("div", {style: "margin-top:.3rem"}, h("button", {className: "lien petit", title: "Compare les colis complets : cette carte, le port, et les autres cartes intéressantes de chaque vendeur", onclick: () => { carteOuverte = o.groupe; dessinerAffaires(); $("#zone-affaires").scrollIntoView({block: "nearest"}); }}, "Comparer les vendeurs")), reste.length ? h("div", {style: "margin-top:.3rem"}, h("button", {className: "lien petit", "aria-expanded": String(deplies.has(o.groupe)), onclick: () => {
-        deplies.has(o.groupe) ? deplies.delete(o.groupe) : deplies.add(o.groupe); dessinerAffaires(); }},
-        deplies.has(o.groupe) ? "Masquer les plans B" : `${reste.length} plan${reste.length > 1 ? "s" : ""} B, dès ${euros(Math.min(...reste.map(p => p.prix)))}`)) : ""));
-    table = [entete(["", "Carte", "Vendeur", ">Prix", "Pourquoi", "Les autres prix (€)", ""]), h("tbody", {}, lignes.slice(0, combien).flatMap(([o, ...reste]) => [ligne(o, false, reste),
-      ...reste.filter(p => deplies.has(o.groupe) || panierA.has(p.cle)).map(p => ligne(p, true, []))]))];
-  } else {
-    const par = new Map();
-    for (const o of trouvees) { const k = par.get(o.v) || {n: 0, ecart: 0, prix: 0}; k.n++; k.ecart += o.ecart; k.prix += o.prix; par.set(o.v, k); }
-    lignes = [...par].sort({euros: (a, b) => b[1].ecart - a[1].ecart, prix: (a, b) => a[1].prix - b[1].prix,
-      pct: (a, b) => b[1].ecart / (b[1].ecart + b[1].prix) - a[1].ecart / (a[1].ecart + a[1].prix)}[filtresA.tri]);
-    table = [entete(["Vendeur", ">Bonnes affaires", ">Leur prix", ">Écart cumulé", ""]), h("tbody", {}, lignes.slice(0, combien).map(([v, k]) => h("tr", {},
-      h("td", {}, nomVendeur(v)), h("td", {className: "n"}, String(k.n)), h("td", {className: "n"}, euros(k.prix)), h("td", {className: "n"}, h("strong", {}, signe(-k.ecart))), h("td", {className: "n"}, boutonVendeur(v)))))];
-  }
-  $("#zone-affaires").replaceChildren(compte, lignes.length ? h("div", {className: "defile", style: "margin-top:.6rem"}, h("table", {}, table)) : h("p", {}, toutes.length ? "Aucune bonne affaire avec ces filtres : élargis l'état, la liste, les Reverse ou le texte cherché." : "Aucune bonne affaire avec ces critères. Baisse l'écart minimum ou le nombre de vendeurs qui confirment."),
-    lignes.length > combien ? h("button", {onclick: () => { combien += 100; dessinerAffaires(); }}, `Voir plus (encore ${lignes.length - combien})`) : "");
+  if (cheres) infos.push(`${pluriel(cheres, "offre")} écartée${cheres > 1 ? "s" : ""} : plus de ${proximite.fois.toLocaleString("fr-FR")} × la moins chère tous états`);
+  if (!marche.commentaires) infos.push("Commentaires des vendeurs absents : ils viendront avec le prochain relevé");
+  const parCarte = Object.values(Object.groupBy(trouvees, o => o.groupe)).map(g => g.sort(premierChoix)).sort((a, b) => tri(a[0], b[0]));
+  const parVendeur = Object.values(Object.groupBy(trouvees, o => o.v)).map(g => ({v: g[0].v, liste: g.sort(tri), ecart: g.reduce((s, o) => s + o.ecart, 0), prix: g.reduce((s, o) => s + o.prix, 0)}))
+    .sort({euros: (a, b) => b.ecart - a.ecart, prix: (a, b) => a.prix - b.prix, pct: (a, b) => b.ecart / (b.ecart + b.prix) - a.ecart / (a.ecart + a.prix)}[filtresA.tri]);
+  const choisie = trouvees.find(o => o.cle === affaireChoisie) || (filtresA.vue === "cartes" ? parCarte[0]?.[0] : parVendeur[0]?.liste[0]);
+  const ligne = (o, b, reste) => h("tr", {className: [b ? "planb" : "", panierA.has(o.cle) ? "ajout" : "", o === choisie ? "choisi" : ""].join(" ").trim()}, caseOffre(o),
+    h("td", {className: "carte"}, boutonNom(o.carte.nom, `${o.etat}${o.reverse ? " Reverse" : ""}, ${marche.vendeurs[o.v].nom}${b ? ", plan B" : ""}`, [puceVerif(o.verif), marche.vendeurs[o.v].nouveau ? h("span", {className: "puce attention"}, "nouveau vendeur") : "", o.commentaire ? h("span", {className: "puce", title: o.commentaire}, "commentaire") : ""], () => detailAffaire(o))),
+    h("td", {}, frise(o.prix, marche.groupes.get(o.groupe).filter(p => p.v !== o.v).sort((a, b) => a.prix - b.prix).slice(0, 12).map(p => [p.prix, texteOffre([p.prix, p.etat, p.reverse])]))),
+    h("td", {className: "raison"}, h("strong", {}, `${Math.round(o.pct * 100)} % de moins`), h("div", {className: "doux petit"}, `${COURT[o.signaux[0][0]]}, ${euros(o.ecart)} d'écart`),
+      reste.length ? h("button", {className: "lien petit", "aria-expanded": String(deplies.has(o.groupe)), onclick: () => { deplies.has(o.groupe) ? deplies.delete(o.groupe) : deplies.add(o.groupe); dessinerAffaires(); }},
+        deplies.has(o.groupe) ? "Masquer les plans B" : `${reste.length} plan${reste.length > 1 ? "s" : ""} B, dès ${euros(Math.min(...reste.map(p => p.prix)))}`) : ""),
+    h("td", {className: "n fort-prix"}, euros(o.prix)));
+  const tableau = lignes => h("div", {className: "defile"}, h("table", {}, entete(["", "Carte", "Autres offres (en jaune, celle-ci)", "Pourquoi", ">Prix"]), h("tbody", {}, lignes)));
+  const pas = filtresA.vue === "cartes" ? combien : Math.ceil(combien / 5), entrees = filtresA.vue === "cartes" ? parCarte : parVendeur;
+  $("#zone-affaires").replaceChildren(
+    infos.length ? h("p", {className: "doux petit", style: "margin:0"}, infos.join(". ") + ".") : "",
+    ...(!entrees.length ? [h("div", {className: "bloc"}, toutes.length ? "Aucune bonne affaire avec ces filtres : élargis l'état, la liste, les Reverse ou le texte cherché." : "Aucune bonne affaire avec ces critères. Baisse l'écart minimum ou le nombre de vendeurs qui confirment.")]
+      : filtresA.vue === "cartes" ? [h("div", {className: "bloc table"}, tableau(parCarte.slice(0, pas).flatMap(([o, ...reste]) => [ligne(o, false, reste), ...reste.filter(p => deplies.has(o.groupe) || panierA.has(p.cle)).map(p => ligne(p, true, []))])))]
+      : parVendeur.slice(0, pas).map(g => h("div", {className: "bloc table"}, h("div", {className: "haut rang"}, h("div", {}, h("h3", {}, nomVendeur(g.v)), h("span", {className: "doux"}, `${euros(g.prix)} de cartes, ${euros(g.ecart)} sous leur prix de référence`)), h("span", {className: "pousse"}, boutonVendeur(g.v))), tableau(g.liste.map(o => ligne(o, false, [])))))),
+    entrees.length > pas ? h("button", {onclick: () => { combien += 100; dessinerAffaires(); }}, `Voir plus (encore ${entrees.length - pas})`) : "");
+  choisie ? detailAffaire(choisie) : $("#detail-affaires").replaceChildren();
 }
 
 /* ---- avis d'achat chez un vendeur dont le colis est déjà ouvert */
@@ -1456,7 +1648,7 @@ function prendreColis(c) {
 }
 function dessinerComparaison() {
   const tous = comparerVendeurs(carteOuverte), modele = marche.groupes.get(carteOuverte)[0];
-  $("#zone-affaires").replaceChildren(
+  blocAffaires(
     h("div", {className: "rang"}, h("button", {onclick: () => { carteOuverte = null; dessinerAffaires(); }}, "← Toutes les affaires"),
       h("h3", {}, "Chez qui prendre ", lien(modele.carte.lien, modele.carte.nom), modele.reverse ? " Reverse" : "", " ?")),
     h("p", {className: "doux petit", style: "margin:.6rem 0"}, `Pour chaque vendeur : cette carte, plus celles de tes listes qui valent le coup dans le même colis (conseillées, et au moins 10 % moins chères qu'ailleurs, part de port comprise). « Revient à » = prix de la carte + port du colis − ce que les autres cartes te font économiser par rapport à un achat ailleurs. Ça ne vaut que si tu veux vraiment ces autres cartes. Les offres trop chères ou avec un défaut signalé sont écartées.`),
@@ -1474,7 +1666,7 @@ function dessinerVendeurAffaires(v) {
   const vendeur = marche.vendeurs[v], k = colisAffaires().get(v), lignes = avisVendeur(v), {ancre} = colisAvec(v);
   const compte = n => lignes.filter(l => l.niveau === n && !panierA.has(l.o.cle)).length;
   const reglage = h("input", {type: "number", min: 1, max: 50, value: parColis, style: "width:4rem", onchange: e => { parColis = Math.max(1, parseInt(e.target.value) || 1); garder("cartes-par-colis", parColis); dessinerAffaires(); }});
-  $("#zone-affaires").replaceChildren(
+  blocAffaires(
     h("div", {className: "rang"}, h("button", {onclick: () => { vendeurOuvert = null; dessinerAffaires(); }}, "← Toutes les affaires"),
       h("h3", {}, lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(vendeur.nom)}/Offers/Singles`, vendeur.nom)),
       h("span", {className: "puce" + (vendeur.nouveau ? " attention" : "")}, vendeur.ventes === "" ? "ventes inconnues" : pluriel(+vendeur.ventes, "vente")),
@@ -1493,9 +1685,8 @@ function dessinerVendeurAffaires(v) {
         `À laisser aussi : plus de ${proximite.fois.toLocaleString("fr-FR")} fois la moins chère tous états confondus, port compris. C'est « Je paie au plus », dans les critères.`,
         "Avec un seul autre vendeur pour comparer, l'avis ne dépasse pas « Plutôt oui ».",
         "Au-delà de 1,5 fois la moins chère tous états, l'avis ne dépasse pas « Plutôt oui »."].map(t => h("li", {}, t)))),
-    h("div", {className: "defile"}, h("table", {}, entete(["", "Carte", ">Prix", "Avis", "Les autres prix (€)", ">Ici", ">Ailleurs"]), h("tbody", {}, lignes.map(l => { const {o, ici, la} = l; return (
-      h("tr", {className: panierA.has(o.cle) ? "ajout" : ""}, caseOffre(o), celluleCarte(o), h("td", {className: "n"}, euros(o.prix)), celluleAvis(l), cellulePosition(o),
-        h("td", {className: "n"}, ici ? [euros(ici.cout), h("br"), h("span", {className: "doux petit"}, ici.port > 0.005 ? `dont port ${euros(ici.port)}` : "port inchangé")] : "–"),
+    h("div", {className: "defile"}, h("table", {}, entete(["", "Carte", ">Prix ici", "Avis", "Les autres prix (€)", ">Ailleurs"]), h("tbody", {}, lignes.map(l => { const {o, ici, la} = l; return (
+      h("tr", {className: panierA.has(o.cle) ? "ajout" : ""}, caseOffre(o), celluleCarte(o), h("td", {className: "n"}, h("span", {className: "fort-prix"}, euros(o.prix)), h("div", {className: "doux petit"}, !ici ? "" : ici.port > 0.005 ? `${euros(ici.cout)} avec le port` : "port inchangé")), celluleAvis(l), cellulePosition(o),
         h("td", {className: "n"}, la ? [euros(la.cout), h("br"), h("span", {className: "doux petit"}, `${marche.vendeurs[la.o.v].nom}, ${la.o.etat} à ${euros(la.o.prix)}`), h("br"), h("span", {className: "doux petit"}, la.nouveau ? "nouveau colis" : "colis déjà au panier")] : h("span", {className: "doux petit"}, "pas d'autre offre")))); })))));
 }
 function dessinerPanierAffaires() {
@@ -1516,7 +1707,7 @@ function dessinerPanierAffaires() {
         li.append(h("input", {type: "checkbox", checked: achetees.has(cle), title: "Ajoutée au panier Cardmarket", "aria-label": `${o.carte.nom} ajoutée au panier Cardmarket`, onchange: e => {
             e.target.checked ? achetees.add(cle) : achetees.delete(cle); garder("achetees", [...achetees]); li.className = e.target.checked ? "fait" : ""; }}),
           h("span", {className: "petit"}, lien(o.carte.lien, o.carte.nom), ` ${o.etat}${o.reverse ? " Reverse" : ""}`),
-          h("span", {className: "n petit"}, o.stock > 1 ? h("input", {type: "number", min: 1, max: o.stock, value: q, style: "width:3.4rem;padding:.1rem .3rem", "aria-label": "Quantité", onchange: e => {
+          h("span", {className: "n petit"}, o.stock > 1 ? h("input", {type: "number", min: 1, max: o.stock, value: q, style: "width:4rem;padding:.1rem .3rem;min-height:32px", "aria-label": "Quantité", onchange: e => {
             panierA.set(o.cle, Math.min(o.stock, Math.max(1, parseInt(e.target.value) || 1))); garder("panier-affaires", [...panierA]); dessinerAffaires(); }}) : "", ` ${euros(o.prix)}`),
           h("button", {className: "lien", "aria-label": `Retirer ${o.carte.nom}`, onclick: () => basculer(o, false)}, "✕"));
         return li;
@@ -1574,18 +1765,23 @@ $$("[data-ventes]").forEach(b => b.onclick = tenter(async () => {
   if (quoi === "auto" && !confirm("Le cockpit va relire tes offres et le marché, puis enregistrer sur Cardmarket tous les prix « À modifier », sans te les montrer avant. Les cartes « À vérifier » ne bougent pas. Continuer ?")) return;
   await lancerVentes(ETAPES_S[quoi]);
 }));
+function pucesVentes() {
+  const r = ventes.reglages, liste = (l, tout) => l.length ? l.length > 2 ? `${l.length} ${tout}` : l.join(", ") : "";
+  puces("#s-puces", [`${r.rang > 1 ? r.rang + "e moins cher" : "Le moins cher"}${r.ecart ? `, ${euros(r.ecart)} dessous` : ""}`, r.meilleurs ? "Même état ou mieux" : "Même état", r.pays ? "Concurrents en France" : "Tous les pays", {baisse: "Baisses seulement", hausse: "Hausses seulement"}[r.sens],
+    `Jamais sous ${euros(r.plancher)}`, fourchette(r.prix_min, r.prix_max, "Cartes"), liste(r.extensions, "extensions"), liste(r.etats, "états"), liste(r.langues, "langues"), liste(r.raretes, "raretés"), {sans: "Sans Reverse", seules: "Reverse seulement"}[r.reverses],
+    r.gradees ? "Gradées comprises" : "", Object.keys(r.exclus).length ? `${pluriel(Object.keys(r.exclus).length, "carte")} exclue${Object.keys(r.exclus).length > 1 ? "s" : ""}` : ""]);
+}
 function dessinerActionsS() {
-  const l = retenuesS(), ecart = l.reduce((s, o) => s + (prixS(o) - o.prix) * o.quantite, 0);
+  const l = retenuesS(), ecart = l.reduce((s, o) => s + (prixS(o) - o.prix) * o.quantite, 0), plus = `${ecart > 0 ? "+" : ""}${euros(ecart)}`;
   const envoyer = essai => tenter(async () => {
-    if (!essai && !confirm(`Modifier ${l.length > 1 ? "ces " + l.length + " prix" : "ce prix"} sur Cardmarket ? La valeur de ton stock change de ${ecart > 0 ? "+" : ""}${euros(ecart)}.`)) return;
+    if (!essai && !confirm(`Modifier ${l.length > 1 ? "ces " + l.length + " prix" : "ce prix"} sur Cardmarket ? La valeur de ton stock change de ${plus}.`)) return;
     await lancerVentes({etapes: ["prix"], essai, date: ventes.date, changements: l.map(o => ({n: o.n, ancien: o.prix, nouveau: prixS(o)}))});
   });
   $("#s-actions").replaceChildren(
-    h("button", {className: "fort", disabled: enCours || !l.length, onclick: envoyer(false)}, l.length ? `Modifier ${pluriel(l.length, "prix").replace("prixs", "prix")} sur Cardmarket` : "Aucun prix coché"),
-    h("button", {disabled: enCours || !l.length, title: "Ouvre chaque offre et remplit le nouveau prix, sans enregistrer", onclick: envoyer(true)}, "Essai sans enregistrer"),
-    h("span", {className: "petit"}, l.length ? `${l.filter(o => prixS(o) < o.prix).length} en baisse, ${l.filter(o => prixS(o) > o.prix).length} en hausse, ${ecart > 0 ? "+" : ""}${euros(ecart)} sur la valeur du stock` : ""),
-    h("span", {className: "pousse rang petit"}, h("button", {className: "lien", onclick: () => { affichees().forEach(o => prixS(o) && choisirS(o, {coche: true})); dessinerVentes(); }}, "Tout cocher"),
-      h("button", {className: "lien", onclick: () => { affichees().forEach(o => choisirS(o, {coche: false})); dessinerVentes(); }}, "Tout décocher")));
+    h("div", {}, l.length ? `${pluriel(l.length, "carte")} cochée${l.length > 1 ? "s" : ""}, ${plus} sur la valeur du stock` : "Aucun prix à modifier parmi les cartes cochées",
+      l.length ? h("div", {className: "doux petit"}, `${l.filter(o => prixS(o) < o.prix).length} en baisse, ${l.filter(o => prixS(o) > o.prix).length} en hausse, tous onglets confondus`) : ""),
+    h("div", {className: "rang"}, h("button", {disabled: enCours || !l.length, title: "Ouvre chaque offre et remplit le nouveau prix, sans enregistrer", onclick: envoyer(true)}, "Essai sans enregistrer"),
+      h("button", {className: "jaune", disabled: enCours || !l.length, onclick: envoyer(false)}, l.length ? `Modifier ${l.length} prix sur Cardmarket` : "Aucun prix coché")));
 }
 function affichees() {
   const ecart = o => o.cible === null ? 0 : Math.abs(o.cible - o.prix);
@@ -1595,30 +1791,38 @@ function affichees() {
 function dessinerVentes() {
   const {offres} = ventes, liste = affichees(), somme = offres.reduce((s, o) => s + o.prix * o.quantite, 0);
   const jour = d => d ? `${d.slice(8, 10)}/${d.slice(5, 7)} à ${d.slice(11)}` : "";
+  const aFaire = offres.filter(o => ONGLETS_S.proposes[1].includes(o.avis)).length;
+  $("#h-ventes").textContent = !offres.length ? "Mes ventes" : aFaire ? `${aFaire} prix à modifier` : "Aucun prix à modifier";
   $("#s-info").textContent = offres.length ? `${pluriel(offres.length, "offre")}, ${euros(somme)}, lues le ${jour(ventes.date)}` : "";
-  $("#s-duree").textContent = offres.length ? `${ventes.a_relever} cartes à comparer (${ventes.a_relire} avec « Tout refaire »). Un prix de moins de 24 h n'est pas relu.` : "Lit d'abord toutes tes offres, puis la page de chaque carte à aligner.";
+  $("#s-duree").textContent = offres.length ? `« Mettre à jour » relit tes offres et ${ventes.a_relever} cartes du marché ; « Tout refaire » en relit ${ventes.a_relire}. Un prix de moins de 24 h n'est pas relu.` : "« Mettre à jour » lit d'abord toutes tes offres, puis la page de chaque carte à aligner. Rien ne change sur le site tant que tu ne le demandes pas.";
+  pucesVentes();
   $$("[data-ventes]").forEach(b => b.disabled = enCours);
   $("#s-auto").disabled = enCours || !ventes.eprouve; $("#s-auto").title = ventes.eprouve ? "Relit tout, puis enregistre les prix « À modifier »" : "Disponible après une première modification réussie depuis le tableau";
   $("#s-manques").replaceChildren(ventes.manques.length ? h("p", {}, "Lecture de tes offres incomplète : ", ventes.manques.join(" ; "), ".") : "");
-  $("#s-tableau").hidden = !offres.length;
+  $("#s-tableau").hidden = $("#s-legende").hidden = !offres.length;
   $("#s-onglets").replaceChildren(...Object.entries(ONGLETS_S).map(([k, [nom, avis]]) => h("button", {"aria-pressed": String(k === ongletS), onclick: () => { ongletS = k; combienS = 100; dessinerVentes(); }},
-    `${nom} (${offres.filter(o => avis.includes(o.avis)).length})`)));
+    `${nom} ${offres.filter(o => avis.includes(o.avis)).length}`)));
   dessinerActionsS();
-  const autres = o => [...o.rivaux.map(([e, p, v, pays], i) => h("span", {title: `${v}, ${pays}`}, i ? " · " : "", `${e} ${p.toFixed(2).replace(".", ",")}`)),
-    o.dessous?.length ? h("div", {className: "doux petit"}, "moins bon état : ", o.dessous.map(([e, p]) => `${e} ${p.toFixed(2).replace(".", ",")}`).join(" · ")) : ""];
-  $("#zone-ventes").replaceChildren(liste.length ? h("div", {className: "defile"}, h("table", {},
-    h("thead", {}, h("tr", {}, ["", "Carte", ">Mon prix", ">Place", "Les autres (€)", ">Nouveau prix", ">Écart", "Avis", ""].map(t => h("th", {className: t.startsWith(">") ? "n" : ""}, t.replace(">", ""))))),
+  const nombre = p => p.toFixed(2).replace(".", ",");
+  const autres = (o, prix) => o.rivaux.length ? [frise(prix || o.prix, o.rivaux.map(([e, p, v, pays]) => [p, `${e} ${euros(p)}, ${v}, ${pays}`]), prix ? o.prix : 0),
+    h("div", {className: "doux petit"}, o.rivaux.slice(0, 4).map(([e, p, v, pays], i) => h("span", {title: `${v}, ${pays}`}, i ? " · " : "", `${e} ${nombre(p)}`))),
+    o.dessous?.length ? h("div", {className: "doux petit"}, "moins bon état : ", o.dessous.map(([e, p]) => `${e} ${nombre(p)}`).join(" · ")) : ""]
+    : o.dessous?.length ? h("div", {className: "doux petit"}, "moins bon état : ", o.dessous.map(([e, p]) => `${e} ${nombre(p)}`).join(" · ")) : h("span", {className: "doux petit"}, "–");
+  $("#zone-ventes").replaceChildren(h("div", {className: "rang petit", style: "padding:0 1.25rem .3rem"}, h("button", {className: "lien", onclick: () => { affichees().forEach(o => prixS(o) && choisirS(o, {coche: true})); dessinerVentes(); }}, "Tout cocher"),
+      h("button", {className: "lien", onclick: () => { affichees().forEach(o => choisirS(o, {coche: false})); dessinerVentes(); }}, "Tout décocher")),
+    liste.length ? h("div", {className: "defile"}, h("table", {}, entete(["", "Carte", "Ma place sur le marché", ">Mon prix", ">Nouveau prix", "Pourquoi", ""]),
     h("tbody", {}, liste.slice(0, combienS).map(o => {
-      const prix = prixS(o), ecart = prix ? prix - o.prix : 0;
-      const caseEcart = h("td", {className: "n " + (ecart < 0 ? "baisse" : ecart > 0 ? "hausse" : "")}, ecart ? [`${ecart > 0 ? "+" : ""}${euros(ecart)}`, h("div", {className: "petit"}, `${ecart > 0 ? "+" : ""}${Math.round(ecart / o.prix * 100)} %`)] : "");
-      return h("tr", {}, h("td", {}, h("input", {type: "checkbox", checked: cocheeS(o), disabled: !prix, "aria-label": `Modifier ${o.nom}`, onchange: e => { choisirS(o, {coche: e.target.checked}); dessinerActionsS(); }})),
-        h("td", {className: "nom"}, lien(o.lien, o.nom), o.quantite > 1 ? ` × ${o.quantite}` : "", h("div", {className: "doux petit"}, `${o.extension} · ${o.langue}`), h("span", {className: "puce"}, o.etat), o.reverse ? h("span", {className: "puce"}, "Reverse") : "", o.gradee ? h("span", {className: "puce"}, "gradée") : ""),
-        h("td", {className: "n"}, euros(o.prix)), h("td", {className: "n"}, o.place ? `${o.place}${o.place > 1 ? "e" : "re"}` : "–"), h("td", {}, autres(o)),
-        h("td", {className: "n"}, h("input", {type: "number", min: o.scan ? 1 : 0.02, step: 0.01, value: prix ? prix.toFixed(2) : "", placeholder: "–", "aria-label": `Nouveau prix de ${o.nom}`, onchange: e => {
-          const p = parseFloat(e.target.value); choixS.set(o.n, p > 0 ? {prix: Math.round(p * 100) / 100, coche: true} : {coche: false}); dessinerVentes(); }})),
-        caseEcart, h("td", {}, h("span", {className: "puce " + AVIS_S[o.avis][1]}, AVIS_S[o.avis][0]), h("div", {className: "doux petit"}, o.raisons.join(" ; "))),
+      const prix = prixS(o), ecart = prix ? prix - o.prix : 0, bouge = Math.abs(ecart) > 0.004;
+      return h("tr", {}, h("td", {className: "coche"}, h("input", {type: "checkbox", checked: cocheeS(o), disabled: !prix, "aria-label": `Modifier ${o.nom}`, onchange: e => { choisirS(o, {coche: e.target.checked}); dessinerActionsS(); }})),
+        h("td", {className: "carte"}, h("strong", {}, lien(o.lien, o.nom)), o.quantite > 1 ? ` × ${o.quantite}` : "", h("div", {className: "doux petit"}, `${o.etat}${o.reverse ? " Reverse" : ""}, ${o.langue}, ${o.extension}`), o.gradee ? h("span", {className: "puce"}, "gradée") : ""),
+        h("td", {}, autres(o, prix)),
+        h("td", {className: "n doux"}, euros(o.prix), o.place ? h("div", {className: "petit"}, `${o.place}${o.place > 1 ? "e" : "re"} place`) : ""),
+        h("td", {className: "n"}, h("input", {type: "number", min: o.scan ? 1 : 0.02, step: 0.01, value: prix ? prix.toFixed(2) : "", placeholder: "–", "data-foyer": "vente" + o.n, "aria-label": `Nouveau prix de ${o.nom}`, onchange: e => {
+          const p = parseFloat(e.target.value); choixS.set(o.n, p > 0 ? {prix: Math.round(p * 100) / 100, coche: true} : {coche: false}); enGardantFoyer(dessinerVentes); }})),
+        h("td", {className: "raison" + (bouge ? "" : " vide")}, h("strong", {className: !bouge ? "" : ecart < 0 ? "baisse" : "hausse"}, bouge ? `${ecart < 0 ? "Baisser" : "Monter"} de ${euros(Math.abs(ecart))} (${Math.round(Math.abs(ecart) / o.prix * 100)} %)` : AVIS_S[o.avis][0]),
+          o.avis === "verifier" && bouge ? h("span", {className: "puce attention", style: "margin-left:.4rem"}, "à vérifier") : "", h("div", {className: "doux petit"}, o.raisons.join(" ; "))),
         h("td", {}, menuVente(o)));
-    }))), liste.length > combienS ? h("button", {onclick: () => { combienS += 100; dessinerVentes(); }}, `Afficher la suite (${liste.length - combienS})`) : "") : h("p", {className: "doux"}, "Aucune carte ici."));
+    }))), liste.length > combienS ? h("button", {style: "margin:.75rem 1.25rem", onclick: () => { combienS += 100; dessinerVentes(); }}, `Afficher la suite (${liste.length - combienS})`) : "") : h("p", {className: "doux", style: "padding:.5rem 1.25rem 1.25rem"}, "Aucune carte ici."));
   $("#s-journal").replaceChildren(ventes.journal.length ? h("details", {className: "bloc"}, h("summary", {}, "Dernières modifications"), h("div", {className: "defile"}, h("table", {}, h("tbody", {}, ventes.journal.map(j => h("tr", {},
     h("td", {className: "petit"}, jour(j["Date"])), h("td", {}, `${j["Carte"]} ${j["Etat"]}${j["Reverse"] === "oui" ? " Reverse" : ""}`), h("td", {className: "n"}, `${j["Ancien prix"]} → ${j["Nouveau prix"]} €`),
     h("td", {className: "petit" + (j["Résultat"] === "modifié" ? "" : " erreur")}, j["Résultat"]))))))) : "");
@@ -1648,17 +1852,15 @@ function dessinerVendeurs() {
   const trouves = vendeurs.filter(v => v.nom.toLowerCase().includes(texte) && (!corriges || v.correction !== undefined));
   $("#nb-vendeurs").textContent = trouves.length > 100 ? `100 affichés sur ${trouves.length}` : pluriel(trouves.length, "vendeur");
   $("#table-vendeurs").replaceChildren(...trouves.slice(0, 100).map(v => {
-    const auto = v.ventes === "" ? "inconnu" : +v.ventes < reglages.ventes_nouveau ? "nouveau" : "ancien";
-    const choix = h("select", {"aria-label": "Classement de " + v.nom, onchange: tenter(async e => {
-      const n = {auto: null, oui: true, non: false}[e.target.value];
+    const auto = v.ventes === "" ? "inconnu" : +v.ventes < reglages.ventes_nouveau ? "nouveau" : "habituel";
+    const bouton = (n, texte) => h("button", {"aria-pressed": String((v.correction ?? null) === n), "data-foyer": `vendeur${v.nom}|${n}`, onclick: tenter(async () => {
       await api("vendeurs", {vendeur: v.nom, nouveau: n});
       n === null ? delete v.correction : v.correction = n;
-      dire(`Classement de ${v.nom} enregistré.`); marche = null; changer();
-    })}, h("option", {value: "auto"}, `Automatique (${auto})`), h("option", {value: "oui"}, "Nouveau"), h("option", {value: "non"}, "Ancien"));
-    choix.value = v.correction === undefined ? "auto" : v.correction ? "oui" : "non";
-    return h("tr", {}, h("td", {}, lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(v.nom)}`, v.nom)),
+      dire(`Classement de ${v.nom} enregistré.`); marche = null; changer(); enGardantFoyer(dessinerVendeurs);
+    })}, texte);
+    return h("tr", {}, h("td", {}, h("strong", {}, lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(v.nom)}`, v.nom)), v.suivi ? h("div", {className: "doux petit"}, "Suivi uniquement") : ""),
       h("td", {className: "n"}, v.ventes === "" ? "–" : (+v.ventes).toLocaleString("fr-FR")), h("td", {className: "n"}, String(v.cartes)),
-      h("td", {}, v.suivi ? "Suivi uniquement" : ""), h("td", {}, choix));
+      h("td", {}, h("div", {className: "segment", role: "group", "aria-label": "Classement de " + v.nom}, bouton(null, `Automatique : ${auto}`), bouton(true, "Nouveau"), bouton(false, "Habituel"))));
   }));
 }
 $("#filtre-vendeurs").oninput = dessinerVendeurs; $("#seulement-corriges").onchange = dessinerVendeurs;
@@ -1705,7 +1907,7 @@ $("#quitter").onclick = tenter(async () => {
 });
 
 (async () => {
-  aller(location.hash.slice(1) || "panier");
+  aller(location.hash.slice(1) || "colis");
   await tenter(chargerEtat)();
   if (!etat.cartes.length && !location.hash.slice(1).match(/ventes|vendeurs|frais/)) aller("releve");
   suivre();
