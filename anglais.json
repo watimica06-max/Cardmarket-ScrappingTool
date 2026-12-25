@@ -989,6 +989,7 @@
   "{0#} offre(s) sans frais de port connus ({1}) : charge les tarifs dans « Vendeurs et port »": "{0} offer(s) with no known shipping cost ({1}): load the rates in “Sellers and shipping”",
   "Pays inconnu.": "Unknown country.",
   "Attends la fin du travail en cours pour changer ces réglages.": "Wait for the current job to finish before changing these settings.",
-  "Tarifs introuvables : le site d'aide de Cardmarket ne répond pas. Réessaie plus tard, ou saisis-les à la main.": "Rates not found: Cardmarket's help site is not responding. Try again later, or enter them by hand."
+  "Tarifs introuvables : le site d'aide de Cardmarket ne répond pas. Réessaie plus tard, ou saisis-les à la main.": "Rates not found: Cardmarket's help site is not responding. Try again later, or enter them by hand.",
+  "{0} est utilisé par un autre programme : réessaie.": "{0} is being used by another program: try again."
  }
 }

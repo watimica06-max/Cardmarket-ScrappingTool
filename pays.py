@@ -7,6 +7,7 @@ Réglages personnels communs à tous les scripts, et frais de port par pays du v
                          vers ton pays, ou montants saisis dans le cockpit.
 """
 import json
+import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -48,7 +49,13 @@ def _ecrire(nom, d):
     DOSSIER.mkdir(exist_ok=True)
     provisoire = DOSSIER / (nom + ".tmp")
     provisoire.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
-    provisoire.replace(DOSSIER / nom)
+    for essai in range(20):                    # OneDrive ou l'antivirus peut tenir le fichier un instant
+        try:
+            provisoire.replace(DOSSIER / nom)
+            return
+        except PermissionError:
+            time.sleep(0.1)
+    raise ValueError(f"{nom} est utilisé par un autre programme : réessaie.")
 
 
 def lire():
