@@ -804,7 +804,8 @@ class ReglagesColis:
     reverses: str = ""          # "sans", "seules", ou "" pour les deux
     colis_max: int = 0          # 0 = pas de limite
     plafonds: tuple = ()        # ((adresse sans filtre, prix maximum hors port), ...) : cartes à n'acheter que jusqu'à ce prix
-    gardes: tuple = ()          # colis figés : ({"vendeur", "lignes": [{lien, etat, langue, reverse, prix, quantite}],
+    gardes: tuple = ()          # colis figés : ({"vendeur", "lignes": [{lien, etat, langue, reverse, prix, quantite, manuel}],
+                                #   manuel : ajoutée à la main, un conflit ne propose jamais de l'enlever
                                 #   "refusees": [{lien, etat, reverse, prix}]}, ...) ; refusees : décochées par l'utilisateur chez ce vendeur
 
 
@@ -960,6 +961,51 @@ def nouveautes(config, reglages, jours=0):
             "premier": min(dates, default=None), "dernier": max(dates, default=None)}
 
 
+def vendeur(config, reglages, nom):
+    """
+    Les cartes de toutes les listes en vente chez un vendeur, et la place de chaque offre parmi les autres vendeurs.
+    rang : nombre de vendeurs moins chers à état égal, part de port comprise, plus un.
+    """
+    m = _marche(config, reglages)
+    noms = sorted({o.vendeur for o in m.offres}, key=str.lower)
+    nom = next((v for v in noms if v.lower() == nom.strip().lower()), nom.strip())
+    resultat, vues = [], set()
+    for o in m.offres:
+        lien = m.cartes[o.carte].lien
+        cle = lien.split("?")[0], bool(re.search(r"isReverseHolo=Y", lien, re.I))
+        signature = (*cle, o.etat, o.langue, o.reverse, o.prix)
+        if o.vendeur != nom or signature in vues:
+            continue
+        vues.add(signature)
+        r, groupe, b = m.references.get(cle), m.groupes.get(cle, []), m.bonus.get(o.etat)
+        valeur, abimee = r * b if r and b else None, bool(not o.verif and defauts(o.commentaire))
+        couts = {}
+        for p in groupe:
+            if p.vendeur != nom:
+                couts[p.vendeur] = min(couts.get(p.vendeur, 1e9), (p.prix + m.part_de(p.vendeur)) / m.bonus[p.etat])
+        mien = (o.prix + m.part_de(nom)) / b if b else None
+        if abimee:
+            avis = "abimee"
+        elif valeur is None:
+            avis = "sans repère"
+        elif _trop_chere(o, groupe, m.part_de, reglages.fois):
+            avis = "chere"
+        elif _vraie_affaire(o.prix, valeur, reglages):
+            avis = "affaire"
+        else:
+            avis = "complement" if valeur - o.prix >= max(0.01, o.prix * reglages.complement / 100) else "chere"
+        resultat.append({
+            "carte": m.cartes[o.carte].nom, "lien": lien, "etat": o.etat, "langue": o.langue, "reverse": o.reverse, "prix": o.prix,
+            "stock": o.stock, "voulue": m.quantites[cle], "commentaire": o.commentaire, "verif": o.verif, "releve": o.releve,
+            "valeur": None if valeur is None else round(valeur, 2), "avis": avis,
+            "rang": None if mien is None else 1 + sum(c < mien - 1e-9 for c in couts.values()), "sur": 1 + len(couts),
+            "ailleurs": [[p.prix, p.etat, p.reverse, p.vendeur] for p in groupe if p.vendeur != nom][:8]})
+    ordre = {"affaire": 0, "complement": 1, "chere": 2, "sans repère": 3, "abimee": 4}
+    resultat.sort(key=lambda x: (ordre[x["avis"]], x["prix"] - (x["valeur"] or 0), x["carte"]))
+    return {"nom": nom, "connu": nom in noms, "ventes": VENTES.get(nom.lower(), ""), "nouveau": nom.lower() in NOUVEAUX_VENDEURS,
+            "pays": pays_vendeur(nom), "tranches": tranches(m.frais, nom), "offres": resultat, "vendeurs": noms}
+
+
 def historique_carte(lien):
     """Le prix le plus bas de chaque état à chaque relevé de cette carte : {"dates": [...], "series": [{etat, reverse, prix: [...]}]}"""
     releves, offres = _lire_historique()
@@ -993,15 +1039,21 @@ def colis(config, reglages, limite_s=30):
         (g["vendeur"], x["lien"].split("?")[0], x["etat"], x["reverse"], x["prix"]) for g in reglages.gardes for x in g.get("refusees", ())}
 
     def resoudre(figes, limite):
-        """Le meilleur choix autour des colis figés donnés."""
+        """Le meilleur choix autour des colis figés donnés. Des autres colis gardés, seules les cartes ajoutées à la main restent."""
         gardes, restantes = _colis_gardes(figes, cartes, offres, references, bonus, frais, quantites)
         noms_figes, utiles = {c["nom"] for c in gardes}, []            # utiles : (offre, clé, valeur, vraie affaire ?)
+        libres = [{**g, "lignes": [x for x in g["lignes"] if x.get("manuel")]} for g in reglages.gardes if not any(g is f for f in figes)]
+        imposees = [x for c in _colis_gardes(libres, cartes, offres, references, bonus, frais, restantes)[0] for x in c["lignes"]]
+        def signature(o, cle):
+            return o.vendeur, cle, o.etat, o.langue, o.reverse, o.prix
+        deja = {signature(x["offre"], x["cle"]) for x in imposees}
+        utiles.extend((x["offre"], x["cle"], x["valeur"], True) for x in imposees)
         for cle, groupe in groupes.items():
             if references[cle] is None or cle not in noms or restantes[cle] < 1:
                 continue
             for o in groupe:
                 valeur = references[cle] * bonus[o.etat]
-                if (o.vendeur in noms_figes or reglages.etats and o.etat not in reglages.etats or o.prix < reglages.prix_min
+                if (signature(o, cle) in deja or o.vendeur in noms_figes or reglages.etats and o.etat not in reglages.etats or o.prix < reglages.prix_min
                         or reglages.reverses and o.reverse != (reglages.reverses == "seules")
                         or valeur - o.prix < max(0.01, o.prix * reglages.complement / 100) or reglages.prix_max and o.prix > reglages.prix_max
                         or o.prix > plafonds.get(cle[0], o.prix)
@@ -1013,7 +1065,7 @@ def colis(config, reglages, limite_s=30):
         depense = sum(c["prix"] + c["port"] for c in gardes)
         reste = replace(reglages, budget=reglages.budget and max(0.01, reglages.budget - depense),
                         colis_max=reglages.colis_max and max(-1, reglages.colis_max - len(gardes)) or (-1 if reglages.colis_max else 0))
-        choisis, envois, optimal = _choisir_colis(utiles, restantes, frais, reste, limite)
+        choisis, envois, optimal = _choisir_colis(utiles, restantes, frais, reste, limite, [x["quantite"] for x in imposees])
         contenu = {c["nom"]: [(x["cle"], x["carte"], x["lien"], x["etat"], x["langue"], x["reverse"], x["prix"], x["quantite"]) for x in c["lignes"]] for c in gardes}
         contenu.update({v: [(cle, cartes[o.carte].nom, cartes[o.carte].lien, o.etat, o.langue, o.reverse, o.prix, q) for o, cle, _, _, q in l]
                         for v, l in choisis.items()})
@@ -1043,6 +1095,7 @@ def colis(config, reglages, limite_s=30):
             e = evolution(SimpleNamespace(vendeur=c["nom"], **{k: x[k] for k in ("etat", "langue", "reverse", "prix", "verif")}), x["lien"], historique)
             x["evolution"] = e and list(e)
             del x["cle"]
+            x.pop("offre", None)
     prises = {cle for lignes in choisis.values() for _, cle, *_ in lignes}
     bonnes = {cle for _, cle, _, vraie in utiles if vraie}
     attente = []
@@ -1075,7 +1128,14 @@ def _conflits(figes, base, resoudre, seuil=0.10, duree_s=20):
     if not figes:
         return [], True
     fin = time.monotonic() + duree_s
-    libre = resoudre((), duree_s / 2)
+    def essayer(figes, limite):
+        try:
+            return resoudre(figes, limite)
+        except ValueError:                     # les cartes ajoutées à la main ne tiennent pas dans les limites
+            return None
+    libre = essayer((), duree_s / 2)
+    if libre is None:
+        return [], True
     if libre.gain < base.gain + seuil:
         return [], libre.optimal
     conflits, complet = [], libre.optimal
@@ -1084,7 +1144,9 @@ def _conflits(figes, base, resoudre, seuil=0.10, duree_s=20):
         if reste_s < 0.5:
             complet = False
             break
-        essai = resoudre(tuple(x for x in figes if x is not g), reste_s)
+        essai = essayer(tuple(x for x in figes if x is not g), reste_s)
+        if essai is None:
+            continue
         complet = complet and essai.optimal
         conflits.append(_conflit([g["vendeur"]], base, essai, seuil))
     conflits = [c for c in conflits if c]
@@ -1158,7 +1220,8 @@ def _colis_gardes(gardes, cartes, offres, references, bonus, frais, quantites):
                 changees.append(f"{x['carte']} : {euros(x['prix'])} → {euros(o.prix)}")
             restantes[cle] -= q
             r = references.get(cle)
-            lignes.append(_ligne_colis(cartes, o, cle, r * bonus[o.etat] if r and o.etat in bonus else o.prix, True, q))
+            lignes.append({**_ligne_colis(cartes, o, cle, r * bonus[o.etat] if r and o.etat in bonus else o.prix, True, q),
+                           "manuel": bool(x.get("manuel")), "offre": o})
         nb, prix = sum(x["quantite"] for x in lignes), sum(x["quantite"] * x["prix"] for x in lignes)
         port, envoi = nb and frais_colis(frais, g["vendeur"], nb, prix) or (0.0, "aucun envoi")
         valeur = sum(x["quantite"] * x["valeur"] for x in lignes)
@@ -1169,8 +1232,9 @@ def _colis_gardes(gardes, cartes, offres, references, bonus, frais, quantites):
     return resultat, restantes
 
 
-def _choisir_colis(utiles, quantites, frais, reglages, limite_s):
-    """Programme linéaire en nombres entiers : ({vendeur: [(offre, clé, valeur, vraie, quantité)]}, {vendeur: (envoi, port)}, optimal ?)."""
+def _choisir_colis(utiles, quantites, frais, reglages, limite_s, imposees=()):
+    """imposees : quantités à prendre au moins, pour les premières offres utiles.
+    Programme linéaire en nombres entiers : ({vendeur: [(offre, clé, valeur, vraie, quantité)]}, {vendeur: (envoi, port)}, optimal ?)."""
     par_vendeur, par_cle = defaultdict(list), defaultdict(list)
     for j, (o, cle, *_) in enumerate(utiles):
         par_vendeur[o.vendeur].append(j)
@@ -1211,7 +1275,7 @@ def _choisir_colis(utiles, quantites, frais, reglages, limite_s):
         contrainte([(j, u[0].prix) for j, u in enumerate(utiles)] + [(nx + k, t[2]) for k, (_, t) in enumerate(envois)], reglages.budget)
     cout = np.array([o.prix - valeur for o, _, valeur, _ in utiles] + [t[2] + reglages.gain for _, t in envois])
     r = milp(cout, constraints=LinearConstraint(csr_matrix((valeurs, (lignes, colonnes)), (len(bornes), n)), -np.inf, bornes),
-             integrality=np.ones(n), bounds=Bounds(0, np.array(maxi + [1] * len(envois))),
+             integrality=np.ones(n), bounds=Bounds(np.array([*imposees] + [0] * (n - len(imposees))), np.array(maxi + [1] * len(envois))),
              options={"time_limit": limite_s, "mip_rel_gap": 1e-6})
     if r.x is None:
         raise ValueError("Le calcul des colis n'a pas abouti : réessaie, ou réduis le nombre de listes.")

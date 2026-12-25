@@ -18,6 +18,7 @@ It scans the offers for your Wants lists, works out the cheapest basket with shi
 - **Basket for a list**: the cheapest way to buy the chosen cards, spread across sellers and shipping costs.
 - **Deals**: prices that break away from the market, and advice on the same seller's other cards.
 - **What's new**: what changed between two scans, and the price history of each card.
+- **A seller**: all their offers for the cards in your lists, their rank against other sellers, and the parcel each card is in.
 - **Set aside**: the cards, offers and sellers you have ruled out, undone in one click.
 
 **To sell**
@@ -72,9 +73,11 @@ You can correct each table in **Sellers and shipping**. After switching to all c
 
 In **Parcels to buy**, **Keep this parcel** holds the parcels you plan to order, and a filter shows only those, or only the ones left to decide on. A new calculation does not change a kept parcel. If it finds something better, it shows the cards involved and the price difference, and you choose between your parcel and the proposal.
 
+Click a seller name to see their other cards. **Add to the parcel** forces a card into their parcel, then **Run the calculation again** rearranges the other parcels around it.
+
 The cockpit can add the cards to your Cardmarket cart. It never places the order.
 
-If a photo or a message from the seller changes things, the **Correct** menu skips the offer or fixes its condition. The correction applies everywhere and survives a new scan.
+If a photo or a message from the seller changes things, the **Correct** menu skips the offer or fixes its condition. The correction applies everywhere and survives a new scan. While you wait for an answer, **Tag as “to check”** marks the offer, and a filter shows the parcels concerned.
 
 ![What's new: the deals that appeared since the previous scan](docs/images/en/nouveautes.png)
 

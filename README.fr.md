@@ -18,6 +18,7 @@ Il relève les offres de tes listes Wants, calcule le panier le moins cher port 
 - **Colis à prendre** : les commandes qui valent le coup aujourd'hui, et un prix cible pour les cartes à attendre.
 - **Bonnes affaires** : les prix qui décrochent du marché, et un avis sur les autres cartes du même vendeur.
 - **Nouveautés** : ce qui a changé entre deux relevés, et l'historique des prix de chaque carte.
+- **Un vendeur** : toutes ses offres pour les cartes de tes listes, leur place face aux autres vendeurs et le colis où se trouve chaque carte.
 - **Écartés** : les cartes, offres et vendeurs que tu as mis de côté, à annuler en un clic.
 
 **Pour vendre**
@@ -72,9 +73,11 @@ Tu peux corriger chaque grille dans **Vendeurs et port**. Après un passage à l
 
 Dans **Colis à prendre**, **Garder ce colis** retient les colis que tu comptes commander, et un filtre affiche seulement ceux-là ou ceux qui restent à décider. Un nouveau calcul ne modifie pas un colis gardé. S'il trouve mieux, il montre les cartes concernées et l'écart de prix, et tu choisis entre ton colis et la proposition.
 
+Clique sur le nom d'un vendeur pour voir ses autres cartes. **Ajouter au colis** force une carte dans son colis, puis **Relancer le calcul** réorganise les autres colis autour.
+
 Le cockpit peut ajouter les cartes à ton panier Cardmarket. Il ne passe jamais la commande.
 
-Si une photo ou un message du vendeur change la donne, le menu **Corriger** écarte l'offre ou rectifie son état. La correction vaut partout et reste après un nouveau relevé.
+Si une photo ou un message du vendeur change la donne, le menu **Corriger** écarte l'offre ou rectifie son état. La correction vaut partout et reste après un nouveau relevé. En attendant une réponse, **Marquer « à vérifier »** pose un repère sur l'offre, et un filtre montre les colis concernés.
 
 ![Nouveautés : les affaires apparues depuis le relevé précédent](docs/images/fr/nouveautes.png)
 

@@ -536,6 +536,10 @@ class Cockpit:
             raise Erreur("Période illisible.")
         return self._acheter(corps, lambda o, config, reglages: o.nouveautes(config, reglages, jours))
 
+    def vendeur(self, corps):
+        """Les cartes de tes listes chez un vendeur."""
+        return self._acheter(corps, lambda o, config, reglages: o.vendeur(config, reglages, str(corps.get("vendeur") or "")))
+
     def historique(self, corps):
         return charger("2_optimiser_panier.py").historique_carte(str(corps.get("lien") or ""))
 
@@ -562,7 +566,7 @@ class Cockpit:
                     plafonds=tuple((str(c), float(p)) for c, p in (corps.get("plafonds") or {}).items()),
                     gardes=tuple({"vendeur": str(g["vendeur"]), "lignes": [{
                         **{k: str(x[k]) for k in ("carte", "lien", "etat", "langue")}, "reverse": bool(x["reverse"]),
-                        "prix": float(x["prix"]), "quantite": max(1, int(x["quantite"]))} for x in g["lignes"]],
+                        "prix": float(x["prix"]), "quantite": max(1, int(x["quantite"])), "manuel": bool(x.get("manuel"))} for x in g["lignes"]],
                         "refusees": [{"lien": str(x["lien"]), "etat": str(x["etat"]), "reverse": bool(x["reverse"]), "prix": float(x["prix"])}
                                      for x in g.get("refusees") or []]}
                         for g in corps.get("gardes") or [])))
@@ -744,7 +748,7 @@ class Requete(BaseHTTPRequestHandler):
                    "/api/releve/stop": c.arreter_releve,
                    "/api/releve/reprendre": c.reprendre,
                    "/api/releve/connecte": c.confirmer_connexion, "/api/parcourir": c.parcourir, "/api/panier": c.panier,
-                   "/api/affaires": c.affaires, "/api/colis": c.colis, "/api/nouveautes": c.nouveautes, "/api/historique": c.historique, "/api/correction": c.corriger,
+                   "/api/affaires": c.affaires, "/api/colis": c.colis, "/api/vendeur": c.vendeur, "/api/nouveautes": c.nouveautes, "/api/historique": c.historique, "/api/correction": c.corriger,
                    "/api/vendeurs": c.corriger_vendeur, "/api/frais": c.enregistrer_frais, "/api/quitter": self.quitter,
                    "/api/redemarrer": self.redemarrer, "/api/langue": c.choisir_langue, "/api/reglages": c.regler,
                    "/api/ports": c.ports, "/api/ports/charger": c.charger_ports}
