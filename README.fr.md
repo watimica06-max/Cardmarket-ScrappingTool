@@ -18,6 +18,7 @@ Il relève les offres de tes listes Wants, calcule le panier le moins cher port 
 - **Colis à prendre** : les commandes qui valent le coup aujourd'hui, et un prix cible pour les cartes à attendre.
 - **Bonnes affaires** : les prix qui décrochent du marché, et un avis sur les autres cartes du même vendeur.
 - **Nouveautés** : ce qui a changé entre deux relevés, et l'historique des prix de chaque carte.
+- **Écartés** : les cartes, offres et vendeurs que tu as mis de côté, à annuler en un clic.
 
 **Pour vendre**
 
@@ -76,6 +77,8 @@ Si une photo ou un message du vendeur change la donne, le menu **Corriger** éca
 ![Nouveautés : les affaires apparues depuis le relevé précédent](docs/images/fr/nouveautes.png)
 
 Sur chaque écran, le titre donne le résultat et **Mes règles** résume les réglages en cours : **Modifier** les ouvre. Clique sur une carte pour voir son détail à droite. La ligne de points place son prix parmi les autres offres, de la moins chère à la plus chère.
+
+Tes choix s'affichent aussitôt, mais les colis ne se recalculent qu'avec **Relancer le calcul** : tu peux en enchaîner plusieurs. **Ne pas acheter** met une carte de côté, ou la garde seulement jusqu'à un prix.
 
 ## Aligner ses prix de vente
 

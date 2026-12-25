@@ -18,6 +18,7 @@ It scans the offers for your Wants lists, works out the cheapest basket with shi
 - **Basket for a list**: the cheapest way to buy the chosen cards, spread across sellers and shipping costs.
 - **Deals**: prices that break away from the market, and advice on the same seller's other cards.
 - **What's new**: what changed between two scans, and the price history of each card.
+- **Set aside**: the cards, offers and sellers you have ruled out, undone in one click.
 
 **To sell**
 
@@ -76,6 +77,8 @@ If a photo or a message from the seller changes things, the **Correct** menu ski
 ![What's new: the deals that appeared since the previous scan](docs/images/en/nouveautes.png)
 
 On every screen, the title gives the result and **My rules** sums up the current settings: **Edit** opens them. Click a card to see its details on the right. The line of dots places its price among the other offers, from cheapest to most expensive.
+
+Your choices show at once, but parcels are only recalculated with **Run the calculation again**, so you can make several in a row. **Do not buy** sets a card aside, or keeps it only up to a price.
 
 ## Aligning your selling prices
 
