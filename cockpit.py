@@ -562,7 +562,9 @@ class Cockpit:
                     plafonds=tuple((str(c), float(p)) for c, p in (corps.get("plafonds") or {}).items()),
                     gardes=tuple({"vendeur": str(g["vendeur"]), "lignes": [{
                         **{k: str(x[k]) for k in ("carte", "lien", "etat", "langue")}, "reverse": bool(x["reverse"]),
-                        "prix": float(x["prix"]), "quantite": max(1, int(x["quantite"]))} for x in g["lignes"]]}
+                        "prix": float(x["prix"]), "quantite": max(1, int(x["quantite"]))} for x in g["lignes"]],
+                        "refusees": [{"lien": str(x["lien"]), "etat": str(x["etat"]), "reverse": bool(x["reverse"]), "prix": float(x["prix"])}
+                                     for x in g.get("refusees") or []]}
                         for g in corps.get("gardes") or [])))
         except (KeyError, TypeError, ValueError, SystemExit) as e:
             raise Erreur(str(e))

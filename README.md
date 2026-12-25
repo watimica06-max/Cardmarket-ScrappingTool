@@ -70,6 +70,8 @@ You can correct each table in **Sellers and shipping**. After switching to all c
 
 ![Basket: the cheapest total for each tracking mode](docs/images/en/panier.png)
 
+In **Parcels to buy**, **Keep this parcel** holds the parcels you plan to order, and a filter shows only those, or only the ones left to decide on. A new calculation does not change a kept parcel. If it finds something better, it shows the cards involved and the price difference, and you choose between your parcel and the proposal.
+
 The cockpit can add the cards to your Cardmarket cart. It never places the order.
 
 If a photo or a message from the seller changes things, the **Correct** menu skips the offer or fixes its condition. The correction applies everywhere and survives a new scan.

@@ -26,6 +26,7 @@ import json
 import re
 import sqlite3
 import sys
+import time
 import unicodedata
 import webbrowser
 from collections import Counter, defaultdict
@@ -803,7 +804,8 @@ class ReglagesColis:
     reverses: str = ""          # "sans", "seules", ou "" pour les deux
     colis_max: int = 0          # 0 = pas de limite
     plafonds: tuple = ()        # ((adresse sans filtre, prix maximum hors port), ...) : cartes à n'acheter que jusqu'à ce prix
-    gardes: tuple = ()          # colis figés : ({"vendeur", "lignes": [{lien, etat, langue, reverse, prix, quantite}]}, ...)
+    gardes: tuple = ()          # colis figés : ({"vendeur", "lignes": [{lien, etat, langue, reverse, prix, quantite}],
+                                #   "refusees": [{lien, etat, reverse, prix}]}, ...) ; refusees : décochées par l'utilisateur chez ce vendeur
 
 
 def _marche(config, reglages):
@@ -981,31 +983,49 @@ def colis(config, reglages, limite_s=30):
     Gain d'un colis : valeur de ses cartes - prix - port. Un seul calcul choisit tous les colis à la fois, de façon
     à gagner le plus possible : aucune carte n'est obligatoire, une carte n'est prise que dans la quantité voulue, et
     chaque colis contient au moins une vraie affaire. Les filtres (prix, états, Reverse) limitent ce qu'on achète, pas
-    les prix qui servent de référence. Un colis gardé reste tel quel : le calcul s'adapte autour, budget compris.
+    les prix qui servent de référence. Un colis gardé reste tel quel : le calcul s'adapte autour, budget compris, et
+    signale dans « conflits » ce qu'il gagnerait à le modifier (voir _conflits).
     """
-    m, historique, utiles = _marche(config, reglages), _lire_historique(), []      # utiles : (offre, clé, valeur, vraie affaire ?)
+    m, historique = _marche(config, reglages), _lire_historique()
     cartes, offres, bonus, frais, part = m.cartes, m.offres, m.bonus, m.frais, m.part
     groupes, noms, quantites, references = m.groupes, m.noms, m.quantites, m.references
-    gardes, restantes = _colis_gardes(reglages.gardes, cartes, offres, references, bonus, frais, quantites)
-    figes, plafonds = {c["nom"] for c in gardes}, dict(reglages.plafonds)
-    for cle, groupe in groupes.items():
-        if references[cle] is None or cle not in noms or restantes[cle] < 1:
-            continue
-        for o in groupe:
-            valeur = references[cle] * bonus[o.etat]
-            if (o.vendeur in figes or reglages.etats and o.etat not in reglages.etats or o.prix < reglages.prix_min
-                    or reglages.reverses and o.reverse != (reglages.reverses == "seules")
-                    or valeur - o.prix < max(0.01, o.prix * reglages.complement / 100) or reglages.prix_max and o.prix > reglages.prix_max
-                    or o.prix > plafonds.get(cle[0], o.prix)
-                    or config.sans_nouveaux and o.vendeur.lower() in NOUVEAUX_VENDEURS
-                    or _trop_chere(o, groupe, m.part_de, reglages.fois)):
-                continue
-            utiles.append((o, cle, valeur, _vraie_affaire(o.prix, valeur, reglages)))
+    plafonds, refusees = dict(reglages.plafonds), {
+        (g["vendeur"], x["lien"].split("?")[0], x["etat"], x["reverse"], x["prix"]) for g in reglages.gardes for x in g.get("refusees", ())}
 
-    depense = sum(c["prix"] + c["port"] for c in gardes)
-    reste = replace(reglages, budget=reglages.budget and max(0.01, reglages.budget - depense),
-                    colis_max=reglages.colis_max and max(-1, reglages.colis_max - len(gardes)) or (-1 if reglages.colis_max else 0))
-    choisis, envois, optimal = _choisir_colis(utiles, restantes, frais, reste, limite_s)
+    def resoudre(figes, limite):
+        """Le meilleur choix autour des colis figés donnés."""
+        gardes, restantes = _colis_gardes(figes, cartes, offres, references, bonus, frais, quantites)
+        noms_figes, utiles = {c["nom"] for c in gardes}, []            # utiles : (offre, clé, valeur, vraie affaire ?)
+        for cle, groupe in groupes.items():
+            if references[cle] is None or cle not in noms or restantes[cle] < 1:
+                continue
+            for o in groupe:
+                valeur = references[cle] * bonus[o.etat]
+                if (o.vendeur in noms_figes or reglages.etats and o.etat not in reglages.etats or o.prix < reglages.prix_min
+                        or reglages.reverses and o.reverse != (reglages.reverses == "seules")
+                        or valeur - o.prix < max(0.01, o.prix * reglages.complement / 100) or reglages.prix_max and o.prix > reglages.prix_max
+                        or o.prix > plafonds.get(cle[0], o.prix)
+                        or (o.vendeur, cle[0], o.etat, o.reverse, o.prix) in refusees
+                        or config.sans_nouveaux and o.vendeur.lower() in NOUVEAUX_VENDEURS
+                        or _trop_chere(o, groupe, m.part_de, reglages.fois)):
+                    continue
+                utiles.append((o, cle, valeur, _vraie_affaire(o.prix, valeur, reglages)))
+        depense = sum(c["prix"] + c["port"] for c in gardes)
+        reste = replace(reglages, budget=reglages.budget and max(0.01, reglages.budget - depense),
+                        colis_max=reglages.colis_max and max(-1, reglages.colis_max - len(gardes)) or (-1 if reglages.colis_max else 0))
+        choisis, envois, optimal = _choisir_colis(utiles, restantes, frais, reste, limite)
+        contenu = {c["nom"]: [(x["cle"], x["carte"], x["lien"], x["etat"], x["langue"], x["reverse"], x["prix"], x["quantite"]) for x in c["lignes"]] for c in gardes}
+        contenu.update({v: [(cle, cartes[o.carte].nom, cartes[o.carte].lien, o.etat, o.langue, o.reverse, o.prix, q) for o, cle, _, _, q in l]
+                        for v, l in choisis.items()})
+        total = depense + sum(o.prix * q for l in choisis.values() for o, *_, q in l) + sum(port for _, port in envois.values())
+        valeur = sum(c["valeur"] for c in gardes) + sum(v * q for l in choisis.values() for _, _, v, _, q in l)
+        return SimpleNamespace(gardes=gardes, restantes=restantes, utiles=utiles, depense=depense, choisis=choisis, envois=envois,
+                               optimal=optimal, contenu=contenu, total=total, gain=valeur - total)
+
+    base = resoudre(reglages.gardes, limite_s)
+    gardes, restantes, utiles, depense, choisis, envois, optimal = (
+        base.gardes, base.restantes, base.utiles, base.depense, base.choisis, base.envois, base.optimal)
+    conflits, conflits_complets = _conflits(reglages.gardes, base, resoudre)
     resultat = []
     for vendeur, lignes in choisis.items():
         envoi, port = envois[vendeur]
@@ -1042,7 +1062,73 @@ def colis(config, reglages, limite_s=30):
     attente.sort(key=lambda a: (a["rapport"] is None, a["rapport"] or 0))
     return {"gardes": gardes, "depasse": bool(reglages.budget and depense > reglages.budget + 0.005),
             "colis": sorted(resultat, key=lambda c: -c["gain"]), "attente": attente, "optimal": optimal, "part": part,
+            "conflits": conflits, "conflits_complets": conflits_complets,
             "commentaires": any(o.commentaire for o in offres)}
+
+
+def _conflits(figes, base, resoudre, seuil=0.10, duree_s=20):
+    """
+    Ce que le calcul gagnerait à modifier les colis gardés, sans y toucher : ([conflit], tout a été comparé ?).
+    Chaque colis gardé est libéré seul, les autres restant figés. Si aucun ne gagne ainsi mais que tout libérer rapporte
+    plus, un seul conflit porte sur tous les colis à changer ensemble. Un gain sous le seuil n'est pas signalé.
+    """
+    if not figes:
+        return [], True
+    fin = time.monotonic() + duree_s
+    libre = resoudre((), duree_s / 2)
+    if libre.gain < base.gain + seuil:
+        return [], libre.optimal
+    conflits, complet = [], libre.optimal
+    for g in figes if len(figes) > 1 else ():
+        reste_s = fin - time.monotonic()
+        if reste_s < 0.5:
+            complet = False
+            break
+        essai = resoudre(tuple(x for x in figes if x is not g), reste_s)
+        complet = complet and essai.optimal
+        conflits.append(_conflit([g["vendeur"]], base, essai, seuil))
+    conflits = [c for c in conflits if c]
+    if not conflits and (complet or len(figes) == 1):
+        conflits = [c for c in [_conflit([g["vendeur"] for g in figes], base, libre, seuil)] if c]
+    return sorted(conflits, key=lambda c: -c["gain"]), complet
+
+
+def _conflit(vendeurs, base, essai, seuil):
+    """Les différences entre des colis gardés et ce que propose l'essai, ou None s'il ne vaut pas mieux ou n'y touche pas."""
+    if essai.gain < base.gain + seuil:
+        return None
+    def compter(lignes):
+        return Counter({x[:-1]: x[-1] for x in lignes})
+    def decrire(x, q):
+        _, carte, lien, etat, langue, reverse, prix = x
+        return {"carte": carte, "lien": lien, "etat": etat, "langue": langue, "reverse": reverse, "prix": prix, "quantite": q}
+    colis = []
+    for v in vendeurs:
+        avant, apres = compter(base.contenu.get(v, ())), compter(essai.contenu.get(v, ()))
+        if avant == apres:
+            continue
+        quitte, remplacees = [], set()
+        for x, q in (avant - apres).items():
+            # où la carte serait prise à la place : ce qui est nouveau dans l'essai
+            vers = next(((w, y) for w, l in essai.contenu.items() for y in compter(l) - compter(base.contenu.get(w, ())) if y[0] == x[0]), None)
+            if vers and vers[0] == v:
+                remplacees.add(vers[1])
+            quitte.append({**decrire(x, q), "vers": vers and {"vendeur": vers[0], "etat": vers[1][3], "reverse": vers[1][5], "prix": vers[1][6]}})
+        colis.append({"vendeur": v, "quitte": quitte, "ajoute": [decrire(x, q) for x, q in (apres - avant).items() if x not in remplacees],
+                      "lignes": [decrire(x, q) for x, q in apres.items()]})
+    if not colis:
+        return None
+    # effets sur les autres cartes : achetées en plus, plus achetées, ou prises chez un autre vendeur
+    citees = {x["lien"] for k in colis for x in k["quitte"] + k["ajoute"]}
+    def autres(contenu):
+        return {x[0]: (v, x) for v, l in contenu.items() for x in l if x[2] not in citees}
+    avant, apres = autres(base.contenu), autres(essai.contenu)
+    def lister(ici, sans):
+        return [{**decrire(x[:-1], x[-1]), "vendeur": v} for cle, (v, x) in ici.items() if cle not in sans]
+    return {"cartes_en_plus": lister(apres, avant), "cartes_en_moins": lister(avant, apres),
+            "deplacees": sum(apres[cle][0] != v for cle, (v, _) in avant.items() if cle in apres),
+            "gain": round(essai.gain - base.gain, 2), "total": round(essai.total - base.total, 2), "colis": colis,
+            "en_plus": sorted(set(essai.contenu) - set(base.contenu)), "en_moins": sorted(set(base.contenu) - set(essai.contenu) - set(vendeurs))}
 
 
 def _ligne_colis(cartes, o, cle, valeur, vraie, quantite):

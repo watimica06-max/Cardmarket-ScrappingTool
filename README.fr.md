@@ -70,6 +70,8 @@ Tu peux corriger chaque grille dans **Vendeurs et port**. Après un passage à l
 
 ![Panier : le total le moins cher selon le mode de suivi](docs/images/fr/panier.png)
 
+Dans **Colis à prendre**, **Garder ce colis** retient les colis que tu comptes commander, et un filtre affiche seulement ceux-là ou ceux qui restent à décider. Un nouveau calcul ne modifie pas un colis gardé. S'il trouve mieux, il montre les cartes concernées et l'écart de prix, et tu choisis entre ton colis et la proposition.
+
 Le cockpit peut ajouter les cartes à ton panier Cardmarket. Il ne passe jamais la commande.
 
 Si une photo ou un message du vendeur change la donne, le menu **Corriger** écarte l'offre ou rectifie son état. La correction vaut partout et reste après un nouveau relevé.

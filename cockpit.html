@@ -101,6 +101,7 @@ button.nom .ligne{display:flex;flex-wrap:wrap;gap:.2rem .4rem;align-items:center
 .actions{display:grid;gap:.5rem}.actions select,.actions button{width:100%;max-width:none}.actions button.lien{width:auto;justify-self:start}
 .raison{min-width:11rem}.raison strong{color:var(--accent)}.raison.vide strong{color:inherit}.autres{min-width:9.5rem}td.carte{min-width:11rem}
 .baisse{color:var(--baisse)!important}.hausse{color:var(--accent)!important}
+.conflit{border-left:4px solid var(--alerte-trait);padding:.2rem 0 .2rem 1rem}.conflit+.conflit{margin-top:1.2rem}.conflit ul{margin:.4rem 0;padding-left:1.2rem}
 .onglets{gap:.25rem}.onglets button{border-color:transparent;background:none;padding:0 .9rem}.onglets button[aria-pressed=true]{background:var(--nuit);color:#fff}
 @media(prefers-color-scheme:dark){.onglets button[aria-pressed=true]{background:var(--texte);color:var(--fond)}}
 .segment{display:flex;flex-wrap:wrap;gap:.25rem}.segment button{padding:0 .8rem}.segment button[aria-pressed=true]{border:2px solid var(--accent);background:var(--choisi)}
@@ -1096,7 +1097,9 @@ const DEPART_K = {budget: 0, prix_min: 0, prix_max: 0, gain: 2, cartes_min: 1, c
   bonus: {MT: 2, NM: 1.85, EX: 1.7, GD: 1.5, LP: 1.3, PL: 1.15, PO: 1}};
 let reglagesK = {...DEPART_K, ...lire("colis", {})};
 reglagesK.bonus = {...DEPART_K.bonus, ...reglagesK.bonus};
-let gardes = lire("colis-gardes", []);                         // colis figés : [{vendeur, lignes}]
+/* Colis gardés : [{vendeur, lignes, refusees, refus}]. refusees : cartes décochées chez lui ; refus : propositions déjà écartées. */
+let gardes = lire("colis-gardes", []);
+let vueK = lire("vue-colis", "tous");                          // "tous" | "gardes" | "decider"
 /* Cartes à ne pas proposer : adresse -> {nom, quoi: "jamais" | "jour" | "commandee", date} */
 let sansAchat = new Map(lire("sans-achat", []).map(([c, v]) => [c, typeof v === "string" ? {nom: v, quoi: "jamais"} : v]));
 const aujourdhui = () => new Date().toLocaleDateString("fr-CA");
@@ -1140,7 +1143,7 @@ async function montrerColis() {
 }
 function demandeColis() {
   const listes = etat.listes.filter(l => !reglagesK.listes.length || reglagesK.listes.includes(l.cle));
-  return {...reglagesK, gardes, cartes: [...contenu(listes).keys()].filter(l => (sansAchat.get(chemin(l))?.quoi ?? "seuil") === "seuil"),
+  return {...reglagesK, gardes: gardes.map(({refus, ...g}) => g), cartes: [...contenu(listes).keys()].filter(l => (sansAchat.get(chemin(l))?.quoi ?? "seuil") === "seuil"),
     plafonds: Object.fromEntries([...sansAchat].filter(([, v]) => v.quoi === "seuil").map(([c, v]) => [c, v.prix])), suivi: reglages.suivi, ventes_nouveau: reglages.ventes_nouveau,
     sans_nouveaux: reglages.sans_nouveaux || !reglagesK.nouveaux, exclus: reglages.exclus};
 }
@@ -1210,11 +1213,61 @@ function limiterPrix(cle, nom, prix) {
 const menuCote = (x, titre = t("Ne pas acheter…")) => h("select", {className: "petit corriger", "aria-label": t`Ne pas acheter ${x.carte}`, onchange: tenter(async e => { const quoi = e.target.value; e.target.value = ""; if (quoi) await mettreDeCote(x, quoi); })},
   [["", titre], ["seuil", t("Au-dessus d'un prix…")], ["jour", t("Pas aujourd'hui")], ["jamais", t("Jamais")], ["commandee", t("Je l'ai déjà")]].map(([v, t]) => h("option", {value: v}, t)));
 const noterGardes = () => { garder("colis-gardes", gardes); return apresChangement(); };
-const garderColis = c => { gardes = [...gardes.filter(g => g.vendeur !== c.nom), {vendeur: c.nom, lignes: c.lignes.map(({carte, lien, etat, langue, reverse, prix, quantite}) => ({carte, lien, etat, langue, reverse, prix, quantite}))}]; return noterGardes(); };
+const ligneGardee = ({carte, lien, etat, langue, reverse, prix, quantite}) => ({carte, lien, etat, langue, reverse, prix, quantite});
+/* Garde ces cartes du colis ; celles que tu laisses de côté ne te seront plus proposées chez ce vendeur. */
+function garderColis(c, laissees = []) {
+  const refusees = [...(gardes.find(g => g.vendeur === c.nom)?.refusees || []), ...laissees.map(ligneGardee)];
+  gardes = [...gardes.filter(g => g.vendeur !== c.nom), {vendeur: c.nom, lignes: c.lignes.map(ligneGardee), refusees}];
+  return noterGardes();
+}
 const libererColis = c => { gardes = gardes.filter(g => g.vendeur !== c.nom); return noterGardes(); };
 function retirerDuColis(c, x) {
   const lignes = c.lignes.filter(l => l !== x);
-  return lignes.length ? garderColis({nom: c.nom, lignes}) : libererColis(c);
+  return lignes.length ? garderColis({nom: c.nom, lignes}, [x]) : libererColis(c);
+}
+/* ---------- conflits : le calcul ferait mieux en modifiant un colis gardé. Il n'y touche pas, c'est toi qui tranches. */
+const cleConflit = c => JSON.stringify(c.colis.map(k => [k.vendeur, k.quitte.map(x => [chemin(x.lien), x.etat, x.reverse, x.prix, x.vers]), k.ajoute.map(x => [chemin(x.lien), x.etat, x.reverse, x.prix])]));
+const conflitRefuse = c => c.colis.every(k => gardes.find(g => g.vendeur === k.vendeur)?.refus?.includes(cleConflit(c)));
+const conflitValable = c => !c.accepte && c.colis.every(k => gardes.some(g => g.vendeur === k.vendeur));      // colis encore gardés
+const conflitsOuverts = () => (resColis?.conflits || []).filter(c => conflitValable(c) && !conflitRefuse(c));
+function refuserConflit(c, oui) {
+  const cle = cleConflit(c), concernes = new Set(c.colis.map(k => k.vendeur));
+  gardes = gardes.map(g => concernes.has(g.vendeur) ? {...g, refus: [...(g.refus || []).filter(x => x !== cle), ...(oui ? [cle] : [])]} : g);
+  return noterGardes();
+}
+function accepterConflit(c) {
+  if (cleCalcul() !== cleResColis) throw new Error(t("Tes choix ont changé depuis : relance le calcul avant d'accepter cette proposition."));
+  const nouveaux = new Map(c.colis.map(k => [k.vendeur, k.lignes]));
+  gardes = gardes.map(g => nouveaux.has(g.vendeur) ? {...g, lignes: nouveaux.get(g.vendeur).map(ligneGardee), refus: []} : g).filter(g => g.lignes.length);
+  c.accepte = true; dire(t("Proposition retenue. Relance le calcul pour mettre les colis à jour.")); return noterGardes();
+}
+function blocConflits() {
+  const ouverts = conflitsOuverts(), refuses = (resColis.conflits || []).filter(c => conflitValable(c) && conflitRefuse(c)), perime = cleCalcul() !== cleResColis;
+  const offre = x => `${x.etat}${x.reverse ? " Reverse" : ""} ${euros(x.prix)}`, combien = x => x.quantite > 1 ? `${x.quantite} × ` : "";
+  const conflit = c => h("div", {className: "conflit"},
+    h("h4", {}, t`${c.colis.map(k => k.vendeur).join(", ")} : ${euros(c.gain)} de gain en plus si tu changes`),
+    h("ul", {},
+      c.colis.flatMap(k => [
+        ...k.quitte.map(x => h("li", {}, !x.vers ? t`${combien(x)}${x.carte} (${offre(x)}) sort du colis de ${k.vendeur} et n'est plus achetée`
+          : x.vers.vendeur === k.vendeur ? t`${combien(x)}${x.carte} (${offre(x)}) est remplacée par un autre exemplaire de ${k.vendeur} : ${offre(x.vers)}`
+          : t`${combien(x)}${x.carte} (${offre(x)}) quitte ${k.vendeur} pour ${x.vers.vendeur} : ${offre(x.vers)}`)),
+        ...k.ajoute.map(x => h("li", {}, t`${combien(x)}${x.carte} (${offre(x)}) s'ajoute au colis de ${k.vendeur}`)),
+        k.lignes.length ? "" : h("li", {}, t`Tu ne commandes plus rien chez ${k.vendeur}`)]),
+      c.cartes_en_plus.map(x => h("li", {}, t`${combien(x)}${x.carte} (${offre(x)}) est achetée en plus chez ${x.vendeur}`)),
+      c.cartes_en_moins.map(x => h("li", {}, t`${combien(x)}${x.carte} (${offre(x)}) n'est plus achetée chez ${x.vendeur}`)),
+      c.deplacees ? h("li", {}, t`${pluriel(c.deplacees, t("autre carte"))} chez un vendeur différent`) : "",
+      c.en_plus.length ? h("li", {}, t`Nouveau colis chez ${c.en_plus.join(", ")}`) : "",
+      c.en_moins.length ? h("li", {}, t`Plus de colis chez ${c.en_moins.join(", ")}`) : ""),
+    h("p", {className: "doux petit"}, Math.abs(c.total) < 0.005 ? t("Tu paierais autant au total, port compris.") : c.total > 0 ? t`Tu paierais ${euros(c.total)} de plus au total, port compris.` : t`Tu paierais ${euros(-c.total)} de moins au total, port compris.`),
+    h("div", {className: "rang"}, h("button", {onclick: tenter(() => refuserConflit(c, true))}, t("Garder mon choix")),
+      h("button", {disabled: perime, onclick: tenter(() => accepterConflit(c))}, t("Prendre la proposition"))));
+  if (!ouverts.length && !refuses.length && resColis.conflits_complets !== false) return "";
+  return h("section", {className: "bloc", id: "conflits"},
+    ouverts.length ? [h("h3", {style: "margin-bottom:.8rem"}, ouverts.length > 1 ? t`${ouverts.length} colis gardés à trancher` : t("Un colis gardé à trancher")),
+      perime ? h("p", {className: "petit doux"}, t("Tes choix ont changé depuis : relance le calcul avant d'accepter cette proposition.")) : "", ...ouverts.map(conflit)] : "",
+    refuses.length ? h("div", {className: "rang petit doux", style: ouverts.length ? "margin-top:1rem" : ""}, h("span", {}, t`${pluriel(refuses.length, t("proposition"))} écartée${refuses.length > 1 ? "s" : ""}, ton choix est gardé.`),
+      h("button", {className: "lien", onclick: tenter(() => { for (const c of refuses) refuserConflit(c, false); })}, t("Revoir"))) : "",
+    resColis.conflits_complets === false ? h("p", {className: "petit doux"}, t("La comparaison avec tes colis gardés a été interrompue : il peut rester une meilleure solution.")) : "");
 }
 function commander(c) {
   for (const x of c.lignes) sansAchat.set(chemin(x.lien), {nom: x.carte, quoi: "commandee", date: aujourdhui()});
@@ -1245,9 +1298,12 @@ function dessinerColis() {
   const neuves = c => c.lignes.filter(x => x.evolution && x.evolution[0] !== "hausse").length;
   const tri = {gain: (a, b) => b.gain - a.gain, pct: (a, b) => b.gain / b.valeur - a.gain / a.valeur, cartes: (a, b) => b.lignes.length - a.lignes.length || b.gain - a.gain, total: (a, b) => a.prix + a.port - b.prix - b.port,
     nouveau: (a, b) => neuves(b) - neuves(a) || b.gain - a.gain}[triColis];
-  const tous = [...r.gardes, ...[...r.colis].sort(tri)], estGarde = c => gardes.some(g => g.vendeur === c.nom), attente = r.attente.filter(a => (sansAchat.get(chemin(a.lien))?.quoi ?? "seuil") === "seuil"), coches = new Map(tous.map(c => [c, colisCoche(c)])), pris = [...coches.values()].filter(c => c.lignes.length);
+  const complets = [...r.gardes, ...[...r.colis].sort(tri)], estGarde = c => gardes.some(g => g.vendeur === c.nom), nbGardes = complets.filter(estGarde).length;
+  const vue = nbGardes ? vueK : "tous", tous = vue === "tous" ? complets : complets.filter(c => estGarde(c) === (vue === "gardes")), aTrancher = new Set(conflitsOuverts().flatMap(c => c.colis.map(k => k.vendeur)));
+  const attente = r.attente.filter(a => (sansAchat.get(chemin(a.lien))?.quoi ?? "seuil") === "seuil"), coches = new Map(tous.map(c => [c, colisCoche(c)])), pris = [...coches.values()].filter(c => c.lignes.length);
   const somme = f => pris.reduce((s, c) => s + f(c), 0), nb = somme(c => c.lignes.reduce((s, x) => s + x.quantite, 0));
-  titre.textContent = pris.length ? t`${pris.length} colis à prendre pour ${euros(somme(c => c.prix + c.port))}` : tous.length ? t("Aucune carte cochée") : t("Aucun colis à prendre aujourd'hui");
+  const payer = euros(somme(c => c.prix + c.port));
+  titre.textContent = pris.length ? vue === "gardes" ? t`${pris.length} colis gardé${pris.length > 1 ? "s" : ""} pour ${payer}` : vue === "decider" ? t`${pris.length} colis à décider pour ${payer}` : t`${pris.length} colis à prendre pour ${payer}` : tous.length ? t("Aucune carte cochée") : complets.length ? t("Aucun colis à décider") : t("Aucun colis à prendre aujourd'hui");
   const autre = ([p, e, rev]) => `${e}${rev ? " Rev." : ""} ${p.toLocaleString(REGION, {minimumFractionDigits: 2})}`;
   const lignesTous = tous.flatMap(c => c.lignes.map(x => [c, x])), choisi = lignesTous.find(([c, x]) => cleAchat(c, x) === colisChoisi) || lignesTous[0];
   const colis = c => {
@@ -1256,7 +1312,8 @@ function dessinerColis() {
       h("div", {className: "haut rang"},
         h("div", {}, h("h3", {}, lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(c.nom)}/Offers/Singles`, c.nom)),
           h("span", {className: "doux"}, `${c.ventes === "" ? t("ventes inconnues") : pluriel(+c.ventes, t("vente"))}${k.lignes.length ? `, ${ailleursPays(c.pays) ? k.envoi : k.envoi.charAt(0).toLowerCase() + k.envoi.slice(1)} ${euros(k.port)}` : ""}${ailleursPays(c.pays)}`)),
-        c.nouveau ? h("span", {className: "puce attention"}, t("nouveau vendeur")) : "", garde ? h("span", {className: "puce attention"}, t("gardé")) : "",
+        c.nouveau ? h("span", {className: "puce attention"}, t("nouveau vendeur")) : "", garde ? h("span", {className: "puce"}, t("gardé")) : "",
+        aTrancher.has(c.nom) ? h("button", {className: "lien", onclick: () => $("#conflits").scrollIntoView({block: "center"})}, t("à trancher")) : "",
         h("div", {className: "pousse n"}, h("div", {className: "total"}, k.lignes.length ? euros(k.prix + k.port) : "–"), h("div", {className: "doux"}, !k.lignes.length ? "" : k.gain > 0 ? t`${euros(k.gain)} de gain` : h("span", {className: "baisse"}, t("pas rentable ainsi")))),
         boutonRemplir(k.lignes.map(x => ({cle: cleAchat(c, x), nom: x.carte, lien: x.lien, vendeur: c.nom, etat: x.etat, langue: x.langue, reverse: x.reverse, prix: x.prix, quantite: x.quantite})))),
       (c.disparues || []).length ? h("p", {className: "petit erreur", style: "padding:0 1.25rem"}, t`Plus en vente ou écartée : ${c.disparues.join(", ")}. Le reste du colis est gardé.`) : "",
@@ -1272,20 +1329,24 @@ function dessinerColis() {
       })))),
       h("div", {className: "bas rang"},
         garde ? h("button", {title: t("Laisse de nouveau le calcul modifier ce colis"), onclick: tenter(() => libererColis(c))}, t("Ne plus garder"))
-          : h("button", {disabled: !k.lignes.length, title: t("Fige les cartes cochées de ce colis, par exemple le temps d'une réponse du vendeur : le calcul s'adapte autour"), onclick: tenter(() => garderColis(k))}, t("Garder ce colis")),
+          : h("button", {disabled: !k.lignes.length, title: t("Retient les cartes cochées de ce colis. Au prochain calcul, elles restent, et je te demande de trancher si je trouve mieux"), onclick: tenter(() => garderColis(k, c.lignes.filter(x => horsColis.has(cleAchat(c, x)))))}, t("Garder ce colis")),
         h("button", {disabled: !k.lignes.length, title: t("Tu as passé la commande : ses cartes cochées ne sont plus proposées"), onclick: tenter(() => commander(k))}, t("C'est commandé")),
         garde ? "" : h("button", {className: "lien pousse", title: t("Recalculer sans ce vendeur, ici et dans le module Panier"), onclick: () => { reglages.exclus = [...new Set([...reglages.exclus, c.nom])]; changer(); apresChangement(); }}, t("Exclure ce vendeur"))));
   };
   const RAISON = {"sans repère": t("moins de 3 vendeurs, pas de prix de référence"), port: t("une bonne offre existe, mais le port mange le gain, ou tes limites sont atteintes"), prix: t("prix alignés")};
   const choixTri = h("select", {onchange: e => { triColis = e.target.value; dessinerColis(); }}, [["gain", t("gain en €")], ["pct", t("gain en %")], ["cartes", t("nombre de cartes")], ["total", t("prix du colis")], ["nouveau", t("nouveautés d'abord")]].map(([v, t]) => h("option", {value: v}, t)));
   choixTri.value = triColis;
+  const filtres = [["tous", t("Tous"), complets.length], ["gardes", t("Gardés"), nbGardes], ["decider", t("À décider"), complets.length - nbGardes]];
   zone.replaceChildren(
+    nbGardes ? h("div", {className: "rang onglets", role: "group", "aria-label": t("Colis affichés")}, filtres.map(([v, nom, n]) =>
+      h("button", {"aria-pressed": String(v === vue), "data-foyer": "vue-colis" + v, onclick: () => { vueK = v; garder("vue-colis", v); enGardantFoyer(dessinerColis); }}, `${nom} (${n})`))) : "",
+    blocConflits(),
     tous.length ? h("div", {className: "rang"}, h("span", {}, t`${pluriel(nb, t("carte"))}, dont ${euros(somme(c => c.port))} de port`),
       r.optimal ? "" : h("span", {className: "puce attention"}, t("Calcul interrompu, pas forcément le meilleur")), tous.length > 1 ? h("label", {className: "pousse"}, t("Trier par "), choixTri) : "") : "",
     r.commentaires ? "" : h("p", {className: "doux petit", style: "margin:0"}, t("Commentaires des vendeurs absents : refais un relevé, sinon une carte détruite peut passer pour une affaire.")),
     r.depasse ? h("p", {className: "erreur"}, t("Les colis gardés dépassent déjà ton budget : je n'en propose pas d'autre.")) : "",
-    ...(tous.length ? tous.map(colis) : [h("div", {className: "bloc"}, t("Aucun colis ne vaut le coup avec ces réglages. Tu peux attendre, ou baisser les seuils."))]),
-    h("details", {className: "bloc", open: attenteOuverte, ontoggle: e => { attenteOuverte = e.target.open; }}, h("summary", {}, h("strong", {}, t`${pluriel(attente.length, t("carte"))} à attendre, avec leur prix cible`)),
+    ...(tous.length ? tous.map(colis) : [h("div", {className: "bloc"}, complets.length ? t("Tous les colis proposés sont déjà gardés.") : t("Aucun colis ne vaut le coup avec ces réglages. Tu peux attendre, ou baisser les seuils."))]),
+    vue === "gardes" ? "" : h("details", {className: "bloc", open: attenteOuverte, ontoggle: e => { attenteOuverte = e.target.open; }}, h("summary", {}, h("strong", {}, t`${pluriel(attente.length, t("carte"))} à attendre, avec leur prix cible`)),
       h("div", {className: "defile", style: "margin-top:.6rem"}, h("table", {}, entete([t("Carte"), t("Offre la plus proche"), t("J'achète sous (€)"), t("Pourquoi attendre"), ""]), h("tbody", {}, attente.slice(0, attenteVue).map(a => h("tr", {},
         h("td", {}, h("strong", {}, lien(a.lien, a.carte)), h("div", {className: "doux petit"}, nomsListes(a.lien))),
         h("td", {}, a.proche ? [t`${a.proche[1]}${a.proche[3] ? " Reverse" : ""} à ${euros(a.proche[0])}`, h("div", {className: "doux petit"}, t`chez ${a.proche[2]}, ${pluriel(a.vendeurs, t("vendeur"))}`)] : t("aucune offre")),
