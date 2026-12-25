@@ -936,11 +936,6 @@ while ($null -ne ($ligne = [Console]::In.ReadLine())) {
       [Console]::Out.WriteLine('formulaire' + $FS + (($champs | ForEach-Object { $_ -replace '[\r\n\x1E\x1F]+', ' ' }) -join $FS))
       continue
     }
-    if ($commande -eq 'apercu') {
-      # la page a-t-elle change ? son adresse et sa hauteur suffisent, sans la relire
-      $z = $p[0].GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern).Current
-      [Console]::Out.WriteLine('apercu' + $FS + $p[1] + $FS + [math]::Round($z.VerticalViewSize, 4)); continue
-    }
     $b = $p[0].FindFirst($tout, $bouton)
     if ($commande -eq 'plus') {
       if ($b -and $b.Current.IsEnabled) {
@@ -991,9 +986,6 @@ while ($null -ne ($ligne = [Console]::In.ReadLine())) {
 """
 
 
-RELECTURE = 2.5                # secondes au plus sans relire en entier une page qui semble n'avoir pas bougé
-
-
 class Lecteur:
     """Dialogue avec le processus LECTEUR, relancé s'il ne répond plus."""
 
@@ -1042,7 +1034,6 @@ class Windows:
         self.lecteur = Lecteur()
         self.fenetre = None                    # fenêtre du relevé en arrière-plan ; sinon, celle au premier plan
         self.place = None                      # où elle était avant d'être rangée
-        self.lue = None                        # dernière lecture complète : (aperçu, instant, page) ; oubliée à chaque clic
         self.u = ctypes.WinDLL("user32", use_last_error=True)
         self.k = ctypes.WinDLL("kernel32", use_last_error=True)
         self.rappel = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -1056,10 +1047,6 @@ class Windows:
             (self.u.IsIconic, wintypes.BOOL, [wintypes.HWND]),
             (self.u.ShowWindow, wintypes.BOOL, [wintypes.HWND, ctypes.c_int]),
             (self.u.SetForegroundWindow, wintypes.BOOL, [wintypes.HWND]),
-            (self.u.AttachThreadInput, wintypes.BOOL, [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]),
-            (self.u.GetLastInputInfo, wintypes.BOOL, [ctypes.c_void_p]),
-            (self.k.GetTickCount, wintypes.DWORD, []),
-            (self.k.GetCurrentThreadId, wintypes.DWORD, []),
             (self.u.EnumWindows, wintypes.BOOL, [self.rappel, wintypes.LPARAM]),
             (self.u.IsWindow, wintypes.BOOL, [wintypes.HWND]),
             (self.u.GetWindowRect, wintypes.BOOL, [wintypes.HWND, wintypes.LPRECT]),
@@ -1156,64 +1143,7 @@ class Windows:
 
     def suivante(self):
         """Suit le lien de la page relais. Faux si cette page n'est pas affichée."""
-        return self._discret(lambda: self.lecteur.demander("suivante", self.fenetre)) == "ok"
-
-    def _repos(self):
-        """Secondes depuis la dernière touche ou le dernier geste de souris de l'utilisateur."""
-        class Dernier(ctypes.Structure):
-            _fields_ = [("taille", wintypes.UINT), ("instant", wintypes.DWORD)]
-        d = Dernier(ctypes.sizeof(Dernier))
-        return ((self.k.GetTickCount() - d.instant) & 0xFFFFFFFF) / 1000 if self.u.GetLastInputInfo(ctypes.byref(d)) else 9.0
-
-    def _calme(self, repos=0.6, patience=8):
-        """Attend que l'utilisateur lève les mains un instant ; moins exigeant à mi-chemin, sans fin d'attente au-delà."""
-        debut = time.monotonic()
-        while (attendu := time.monotonic() - debut) < patience and self._repos() < (repos if attendu < patience / 2 else repos / 2):
-            time.sleep(0.05)
-
-    def _rendre(self, hwnd):
-        """Remet cette fenêtre au premier plan. Windows ne l'accepte que du programme à l'origine du dernier geste : un geste de souris vide suffit."""
-        vide = _Entree()                                       # type 0 : souris ; ni mouvement, ni bouton
-        self.u.SendInput(1, ctypes.byref(vide), ctypes.sizeof(_Entree))
-        if self.u.SetForegroundWindow(hwnd) and self.u.GetForegroundWindow() == hwnd:
-            return
-        moi, lui = self.k.GetCurrentThreadId(), self.u.GetWindowThreadProcessId(self.u.GetForegroundWindow(), None)
-        if self.u.AttachThreadInput(moi, lui, True):           # à défaut, depuis un fil lié à celui qui a la main
-            self.u.SetForegroundWindow(hwnd)
-            self.u.AttachThreadInput(moi, lui, False)
-
-    def _discret(self, action):
-        """
-        Fait un clic en arrière-plan. Le navigateur met alors sa fenêtre au premier plan, et rien ne l'en empêche :
-        on attend que l'utilisateur ne tape pas, puis on lui rend la main aussitôt. S'il change lui-même de fenêtre, on n'y touche pas.
-        """
-        self.lue = None
-        if not self.fenetre or not self.place:                 # au premier plan, ou fenêtre encore affichée : rien à cacher
-            return action()
-        self._calme()
-        devant, fini = self.u.GetForegroundWindow(), threading.Event()
-        if not devant or devant == self.fenetre:
-            return action()
-
-        def garder():
-            fin = None
-            while fin is None or time.monotonic() < fin:
-                if fin is None and fini.is_set():
-                    fin = time.monotonic() + 0.4               # le focus peut arriver juste après la réponse
-                actuelle = self.u.GetForegroundWindow()
-                if actuelle != devant and (not actuelle or self._du_releve(actuelle)):
-                    self._rendre(devant)
-                time.sleep(0.002)
-        garde = threading.Thread(target=garder, daemon=True)
-        garde.start()
-        try:
-            return action()
-        finally:
-            fini.set()
-            garde.join(3)
-
-    def _du_releve(self, hwnd):
-        return hwnd == self.fenetre
+        return self.lecteur.demander("suivante", self.fenetre) == "ok"
 
     def _commande(self, numero):
         """Commande de navigateur (celle des touches multimédia), sans clavier ni premier plan."""
@@ -1222,9 +1152,9 @@ class Windows:
     def reculer(self, essai):
         """Page précédente : par commande, ou une fois sur deux par le bouton. Renvoie les boutons vus, pour le journal."""
         if essai % 2 == 0:
-            self._discret(lambda: self._commande(1))           # APPCOMMAND_BROWSER_BACKWARD
+            self._commande(1)                                  # APPCOMMAND_BROWSER_BACKWARD
             return ""
-        return self._discret(lambda: self.lecteur.demander("retour", self.fenetre)) or ""
+        return self.lecteur.demander("retour", self.fenetre) or ""
 
     def ranger(self):
         """
@@ -1306,37 +1236,27 @@ class Windows:
 
     def lire_page(self, hwnd):
         """(adresse, le bouton « afficher plus » est-il là ?, [(texte, lien, type)]) de la page affichée, ou None."""
-        # lire une longue page bloque un instant toutes les fenêtres du navigateur : en arrière-plan, pas de relecture inutile
-        apercu = self.lecteur.demander("apercu", hwnd) if self.fenetre else None
-        if apercu and self.lue and self.lue[0] == apercu and time.monotonic() - self.lue[1] < RELECTURE:
-            return self.lue[2]
-        self.lue = None
-        if self.fenetre and self._programme(self.u.GetForegroundWindow()) in NAVIGATEURS:
-            self._calme(0.4, 3)                                # il tape peut-être dans une autre fenêtre du même navigateur
         reponse = self.lecteur.demander("lire", hwnd)
         if not reponse or not reponse.startswith("page\x1f"):
             return None
         tete, *elements = reponse.split("\x1e")
         _, adresse, bouton = tete.split("\x1f")
-        page = adresse, bouton == "1", [tuple(e.split("\x1f")) for e in elements]
-        if apercu and apercu.startswith("apercu\x1f"):
-            self.lue = apercu, time.monotonic(), page
-        return page
+        return adresse, bouton == "1", [tuple(e.split("\x1f")) for e in elements]
 
     def cliquer_plus(self, hwnd):
-        return self._discret(lambda: self.lecteur.demander("plus", hwnd)) == "ok"
+        return self.lecteur.demander("plus", hwnd) == "ok"
 
     def cliquer_panier(self, hwnd, numero, vendeur, prix):
         """
         Clique sur le bouton d'achat n° numero de la page, si c'est bien celui de ce vendeur à ce prix.
         Vrai si le clic est fait, faux s'il ne l'est pas, None si on ne sait pas.
         """
-        reponse = self._discret(lambda: self.lecteur.demander(f"panier {hwnd} {numero} {prix:.2f}".replace(".", ","), vendeur))
+        reponse = self.lecteur.demander(f"panier {hwnd} {numero} {prix:.2f}".replace(".", ","), vendeur)
         return None if reponse is None else reponse == "ok"
 
     def ouvrir_modification(self, hwnd, numero, prix):
         """Clique sur le n° numero des boutons « Edit » de la page, si l'offre est bien à ce prix. None si on ne sait pas."""
-        reponse = self._discret(lambda: self.lecteur.demander(f"stylo {hwnd} {numero}", f"{prix:.2f}".replace(".", ",")))
+        reponse = self.lecteur.demander(f"stylo {hwnd} {numero}", f"{prix:.2f}".replace(".", ","))
         return None if reponse is None else reponse == "ok"
 
     def formulaire(self, hwnd, prix=None):
@@ -1344,17 +1264,14 @@ class Windows:
         Fenêtre « Edit … » du site, après y avoir mis ce prix s'il est donné : {titre, prix, etat, langue, quantite,
         commentaire}, "ferme" si elle n'est pas là, "inconnu" si elle ne ressemble pas à celle attendue, ou None.
         """
-        if prix is None:
-            reponse = self.lecteur.demander("formulaire", hwnd)
-        else:
-            reponse = self._discret(lambda: self.lecteur.demander("prix", f"{hwnd} {prix:.2f}"))
+        reponse = self.lecteur.demander("formulaire" if prix is None else "prix", hwnd if prix is None else f"{hwnd} {prix:.2f}")
         if not reponse or not reponse.startswith("formulaire\x1f"):
             return reponse and reponse.split("\x1f")[0]
         return dict(zip(("titre", "prix", "etat", "langue", "quantite", "commentaire"), reponse.split("\x1f")[1:]))
 
     def valider_formulaire(self, hwnd, prix):
         """Enregistre la modification, si ce prix est toujours dans le champ. None si on ne sait pas."""
-        reponse = self._discret(lambda: self.lecteur.demander("valider", f"{hwnd} {prix:.2f}"))
+        reponse = self.lecteur.demander("valider", f"{hwnd} {prix:.2f}")
         return None if reponse is None else reponse == "ok"
 
     def fermer(self):
