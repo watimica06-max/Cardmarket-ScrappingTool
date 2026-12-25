@@ -728,7 +728,14 @@
   "Livraison : {0}. Tarifs chargés pour {1} pays, le {2}.": "Delivery: {0}. Rates loaded for {1} countries, on {2}.",
   "Pas encore chargés : sans eux, les vendeurs concernés ne sont pas proposés.": "Not loaded yet: without them, the sellers concerned are not suggested.",
   "Pas encore chargés. Ils ne servent que pour acheter à l'étranger.": "Not loaded yet. They are only needed to buy abroad.",
-  "Réglages enregistrés.": "Settings saved."
+  "Réglages enregistrés.": "Settings saved.",
+  "Ne proposer {0} que jusqu'à combien d'euros, hors port ?": "Only suggest {0} up to how many euros, excluding shipping?",
+  "Indique un prix supérieur à 0.": "Enter a price above 0.",
+  "{0} : proposée seulement jusqu'à {1}.": "{0}: only suggested up to {1}.",
+  "Au-dessus d'un prix…": "Above a price…",
+  "Seulement jusqu'à un prix": "Only up to a price",
+  "Changer cette limite": "Change this limit",
+  "Retirer cette limite": "Remove this limit"
  },
  "mots": {
   "Français": "French",

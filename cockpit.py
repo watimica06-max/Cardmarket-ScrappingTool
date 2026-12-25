@@ -559,6 +559,7 @@ class Cockpit:
                     etats=tuple(e for e in optimiseur.ETATS if e in (corps.get("etats") or [])),
                     reverses=corps.get("reverses") if corps.get("reverses") in ("sans", "seules") else "",
                     colis_max=int(nombre("colis_max", 0, 1000)),
+                    plafonds=tuple((str(c), float(p)) for c, p in (corps.get("plafonds") or {}).items()),
                     gardes=tuple({"vendeur": str(g["vendeur"]), "lignes": [{
                         **{k: str(x[k]) for k in ("carte", "lien", "etat", "langue")}, "reverse": bool(x["reverse"]),
                         "prix": float(x["prix"]), "quantite": max(1, int(x["quantite"]))} for x in g["lignes"]]}

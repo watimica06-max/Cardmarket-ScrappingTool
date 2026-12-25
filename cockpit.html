@@ -53,7 +53,7 @@ section{display:grid;gap:1.25rem;grid-template-columns:minmax(0,1fr)}
 .bloc>h2{margin-bottom:.6rem}
 .bloc.table{padding:0;overflow:clip}.bloc.table>.haut{padding:1.1rem 1.25rem .6rem}.bloc.table>.bas{padding:.75rem 1.25rem 1rem;border-top:1px solid var(--trait)}
 .champs{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:1rem;align-items:end}
-.champs label:not(.case){display:grid;gap:.35rem}.champs input[type=number],.champs select{width:100%}.case{display:flex;gap:.6rem;align-items:center;min-height:44px}
+.champs>label:not(.case){display:grid;gap:.35rem}.champs input[type=number],.champs select{width:100%}.case{display:flex;gap:.6rem;align-items:center;min-height:44px}
 .champs+*,.champs+h2{margin-top:1.1rem}
 .deux{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:1.5rem;align-items:start}
 .deux:has(#detail-affaires[hidden]){grid-template-columns:minmax(0,1fr) 250px}#zone-affaires>.bloc .raison{min-width:10rem}
@@ -1060,7 +1060,7 @@ let gardes = lire("colis-gardes", []);                         // colis figés :
 let sansAchat = new Map(lire("sans-achat", []).map(([c, v]) => [c, typeof v === "string" ? {nom: v, quoi: "jamais"} : v]));
 const aujourdhui = () => new Date().toLocaleDateString("fr-CA");
 const noterSansAchat = () => garder("sans-achat", [...sansAchat]);
-function oublierHier() { for (const [c, v] of sansAchat) if (v.quoi === "jour" && v.date !== aujourdhui()) sansAchat.delete(c); noterSansAchat(); }
+function oublierHier() { for (const [c, v] of sansAchat) if (v.quoi === "jour" && v.date !== aujourdhui()) v.prix ? sansAchat.set(c, {...v, quoi: "seuil"}) : sansAchat.delete(c); noterSansAchat(); }
 const MIN_K = {cartes_min: 1, par_colis: 1}, SANS_LIMITE = ["budget", "prix_min", "prix_max", "colis_max"];
 const CHAMPS_K = ["budget", "prix_min", "prix_max", "gain", "cartes_min", "colis_max", "affaire", "ecart", "complement", "fois", "par_colis"];
 for (const k of CHAMPS_K) $("#k-" + k).onchange = e => { reglagesK[k] = Math.max(MIN_K[k] || 0, parseFloat(e.target.value) || 0); noterK(); };
@@ -1100,7 +1100,8 @@ async function montrerColis() {
 }
 function demandeColis() {
   const listes = etat.listes.filter(l => !reglagesK.listes.length || reglagesK.listes.includes(l.cle));
-  return {...reglagesK, gardes, cartes: [...contenu(listes).keys()].filter(l => !sansAchat.has(chemin(l))), suivi: reglages.suivi, ventes_nouveau: reglages.ventes_nouveau,
+  return {...reglagesK, gardes, cartes: [...contenu(listes).keys()].filter(l => (sansAchat.get(chemin(l))?.quoi ?? "seuil") === "seuil"),
+    plafonds: Object.fromEntries([...sansAchat].filter(([, v]) => v.quoi === "seuil").map(([c, v]) => [c, v.prix])), suivi: reglages.suivi, ventes_nouveau: reglages.ventes_nouveau,
     sans_nouveaux: reglages.sans_nouveaux || !reglagesK.nouveaux, exclus: reglages.exclus};
 }
 async function chercherColis() {
@@ -1115,11 +1116,24 @@ async function chercherColis() {
 }
 $("#reglages-colis").onsubmit = e => { e.preventDefault(); tenter(chercherColis)(); };
 /* Met une carte de côté : pour aujourd'hui, pour de bon, ou parce qu'elle est commandée. */
-function mettreDeCote(x, quoi) { sansAchat.set(chemin(x.lien), {nom: x.carte, quoi, date: aujourdhui()}); noterSansAchat(); return recalculerAchats(); }
+function mettreDeCote(x, quoi) {
+  if (quoi === "seuil") return limiterPrix(chemin(x.lien), x.carte, x.prix ?? x.proche?.[0]);
+  const prix = quoi === "jour" ? sansAchat.get(chemin(x.lien))?.prix : undefined;      // la limite de prix reprend demain
+  sansAchat.set(chemin(x.lien), {nom: x.carte, quoi, date: aujourdhui(), ...(prix && {prix})}); noterSansAchat(); return recalculerAchats();
+}
+/* Carte à n'acheter que sous un certain prix, port non compris : elle ne revient dans les colis que si une offre passe dessous. */
+function limiterPrix(cle, nom, prix) {
+  const saisi = prompt(t`Ne proposer ${nom} que jusqu'à combien d'euros, hors port ?`, prix ? prix.toLocaleString(REGION, {minimumFractionDigits: 2, useGrouping: false}) : "");
+  if (saisi === null) return;
+  const v = Math.round(parseFloat(saisi.replace(",", ".")) * 100) / 100;
+  if (!(v > 0)) throw new Error(t("Indique un prix supérieur à 0."));
+  sansAchat.set(cle, {nom, quoi: "seuil", prix: v, date: aujourdhui()}); noterSansAchat();
+  dire(t`${nom} : proposée seulement jusqu'à ${euros(v)}.`); return recalculerAchats();
+}
 /* Relance le calcul du module affiché ; l'autre se recalcule quand on y revient. */
 function recalculerAchats() { if (!$("#vue-nouveautes").hidden) { resColis = resNouv = null; return montrerNouveautes(); } return chercherColis(); }
-const menuCote = x => h("select", {className: "petit corriger", "aria-label": t`Ne pas acheter ${x.carte}`, onchange: tenter(e => mettreDeCote(x, e.target.value))},
-  [["", t("Ne pas acheter…")], ["jour", t("Pas aujourd'hui")], ["jamais", t("Jamais")], ["commandee", t("Je l'ai déjà")]].map(([v, t]) => h("option", {value: v}, t)));
+const menuCote = x => h("select", {className: "petit corriger", "aria-label": t`Ne pas acheter ${x.carte}`, onchange: tenter(async e => { const quoi = e.target.value; e.target.value = ""; if (quoi) await mettreDeCote(x, quoi); })},
+  [["", t("Ne pas acheter…")], ["seuil", t("Au-dessus d'un prix…")], ["jour", t("Pas aujourd'hui")], ["jamais", t("Jamais")], ["commandee", t("Je l'ai déjà")]].map(([v, t]) => h("option", {value: v}, t)));
 const noterGardes = () => { garder("colis-gardes", gardes); return chercherColis(); };
 const garderColis = c => { gardes = [...gardes.filter(g => g.vendeur !== c.nom), {vendeur: c.nom, lignes: c.lignes.map(({carte, lien, etat, langue, reverse, prix, quantite}) => ({carte, lien, etat, langue, reverse, prix, quantite}))}]; return noterGardes(); };
 const libererColis = c => { gardes = gardes.filter(g => g.vendeur !== c.nom); return noterGardes(); };
@@ -1205,8 +1219,11 @@ function dessinerColis() {
         h("td", {className: "n"}, menuCote(a))))))),
       r.attente.length > attenteVue ? h("button", {onclick: () => { attenteVue += 100; dessinerColis(); }}, t`Voir plus (encore ${r.attente.length - attenteVue})`) : ""),
     sansAchat.size ? h("details", {className: "bloc"}, h("summary", {}, t`${pluriel(sansAchat.size, t("carte"))} mise${sansAchat.size > 1 ? "s" : ""} de côté`),
-      [["jour", t("Pas aujourd'hui")], ["jamais", t("Jamais")], ["commandee", t("Déjà commandées ou obtenues")]].map(([q, t]) => [t, [...sansAchat].filter(([, v]) => v.quoi === q)]).filter(([, l]) => l.length).map(([t, l]) => h("p", {}, `${t} : `,
-        ...l.map(([c, v]) => h("button", {className: "lien petit", title: t("Proposer de nouveau cette carte"), onclick: tenter(() => { sansAchat.delete(c); noterSansAchat(); return chercherColis(); })}, v.nom + " ✕"))))) : "");
+      [["seuil", t("Seulement jusqu'à un prix")], ["jour", t("Pas aujourd'hui")], ["jamais", t("Jamais")], ["commandee", t("Déjà commandées ou obtenues")]].map(([q, titre]) => [q, titre, [...sansAchat].filter(([, v]) => v.quoi === q)]).filter(([, , l]) => l.length)
+        .map(([q, titre, l]) => h("div", {className: "rang", style: "margin-top:.5rem"}, `${titre} : `, ...l.map(([c, v]) => h("span", {},
+          q === "seuil" ? h("button", {className: "lien petit", title: t("Changer cette limite"), onclick: tenter(() => limiterPrix(c, v.nom, v.prix))}, `${v.nom}, ${euros(v.prix)}`) : v.nom,
+          h("button", {className: "lien petit", title: q === "seuil" ? t("Retirer cette limite") : t("Proposer de nouveau cette carte"), "aria-label": `${q === "seuil" ? t("Retirer cette limite") : t("Proposer de nouveau cette carte")} : ${v.nom}`,
+            onclick: tenter(() => { sansAchat.delete(c); noterSansAchat(); return chercherColis(); })}, "✕")))))) : "");
   if (choisi) detailColis(...choisi, estGarde(choisi[0])); else $("#detail-colis").replaceChildren();
 }
 let attenteOuverte = false;

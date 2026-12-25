@@ -802,6 +802,7 @@ class ReglagesColis:
     etats: tuple = ()           # états achetés ; vide = tous
     reverses: str = ""          # "sans", "seules", ou "" pour les deux
     colis_max: int = 0          # 0 = pas de limite
+    plafonds: tuple = ()        # ((adresse sans filtre, prix maximum hors port), ...) : cartes à n'acheter que jusqu'à ce prix
     gardes: tuple = ()          # colis figés : ({"vendeur", "lignes": [{lien, etat, langue, reverse, prix, quantite}]}, ...)
 
 
@@ -929,6 +930,8 @@ def nouveautes(config, reglages, jours=0):
             if not r or m.cartes[o.carte].lien != lien:
                 continue
             valeur, e = r * m.bonus[o.etat], evolution(o, lien, historique, jours)
+            if o.prix > dict(reglages.plafonds).get(cle[0], o.prix):
+                continue
             if e and e[0] != "hausse" and _vraie_affaire(o.prix, valeur, reglages) and not _trop_chere(o, groupe, m.part_de, reglages.fois):
                 affaires.append({
                     "carte": carte.nom, "lien": lien, "vendeur": o.vendeur, "ventes": VENTES.get(o.vendeur.lower(), ""),
@@ -984,7 +987,7 @@ def colis(config, reglages, limite_s=30):
     cartes, offres, bonus, frais, part = m.cartes, m.offres, m.bonus, m.frais, m.part
     groupes, noms, quantites, references = m.groupes, m.noms, m.quantites, m.references
     gardes, restantes = _colis_gardes(reglages.gardes, cartes, offres, references, bonus, frais, quantites)
-    figes = {c["nom"] for c in gardes}
+    figes, plafonds = {c["nom"] for c in gardes}, dict(reglages.plafonds)
     for cle, groupe in groupes.items():
         if references[cle] is None or cle not in noms or restantes[cle] < 1:
             continue
@@ -993,6 +996,7 @@ def colis(config, reglages, limite_s=30):
             if (o.vendeur in figes or reglages.etats and o.etat not in reglages.etats or o.prix < reglages.prix_min
                     or reglages.reverses and o.reverse != (reglages.reverses == "seules")
                     or valeur - o.prix < max(0.01, o.prix * reglages.complement / 100) or reglages.prix_max and o.prix > reglages.prix_max
+                    or o.prix > plafonds.get(cle[0], o.prix)
                     or config.sans_nouveaux and o.vendeur.lower() in NOUVEAUX_VENDEURS
                     or _trop_chere(o, groupe, m.part_de, reglages.fois)):
                 continue
@@ -1027,6 +1031,7 @@ def colis(config, reglages, limite_s=30):
             continue
         r, groupe = references.get(cle), groupes[cle]
         cibles = {e: round(max(0.0, r * b - max(reglages.ecart, r * b * reglages.affaire / 100)), 2) for e, b in bonus.items()} if r else {}
+        cibles = {e: min(c, plafonds.get(cle[0], c)) for e, c in cibles.items()}
         # l'offre la plus proche de sa cible
         proche = min((o for o in groupe if cibles.get(o.etat)), key=lambda o: o.prix / cibles[o.etat], default=groupe[0] if groupe else None)
         attente.append({
