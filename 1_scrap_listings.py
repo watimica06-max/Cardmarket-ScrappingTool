@@ -44,6 +44,7 @@ Ensuite : python 2_optimiser_panier.py
 Installation : python -m pip install beautifulsoup4 lxml openpyxl
 """
 import argparse
+import base64
 import contextlib
 import csv
 import ctypes
@@ -936,6 +937,28 @@ while ($null -ne ($ligne = [Console]::In.ReadLine())) {
       [Console]::Out.WriteLine('formulaire' + $FS + (($champs | ForEach-Object { $_ -replace '[\r\n\x1E\x1F]+', ' ' }) -join $FS))
       continue
     }
+    if ($commande -match '^(courrier|rediger|envoyer)$') {
+      # conversation avec un vendeur : lire le champ du message, y mettre un texte (en base64), ou l'envoyer s'il n'a pas bouge
+      $u8 = [System.Text.Encoding]::UTF8; $champ = @(); $envoi = @()
+      foreach ($e in $p[0].FindAll($tout, [System.Windows.Automation.Condition]::TrueCondition)) {
+        $c = $e.Current; $genre = $c.ControlType.ProgrammaticName.Substring(12)
+        if ($genre -eq 'Edit' -and $c.Name -match '^\s*Message to \S') { $champ += $e }
+        elseif ($genre -eq 'Button' -and $c.Name -match '(^|\W)Send\s*$') { $envoi += $e }
+      }
+      if ($champ.Count -ne 1 -or $envoi.Count -ne 1) {
+        [Console]::Out.WriteLine('inconnu' + $FS + "champs $($champ.Count), boutons $($envoi.Count)"); continue
+      }
+      $lireTexte = { ([string]$champ[0].GetCurrentPropertyValue($Valeur::ValueProperty)) -replace '\r\n?', "`n" }
+      $voulu = $u8.GetString([Convert]::FromBase64String([string]$numero))
+      if ($commande -eq 'rediger') { $champ[0].GetCurrentPattern($Valeur::Pattern).SetValue($voulu) }
+      if ($commande -eq 'envoyer') {
+        if (-not $voulu -or (& $lireTexte).Trim() -cne $voulu -or -not $envoi[0].Current.IsEnabled) { [Console]::Out.WriteLine('non'); continue }
+        $envoi[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        [Console]::Out.WriteLine('ok'); continue
+      }
+      [Console]::Out.WriteLine('courrier' + $FS + ($champ[0].Current.Name -replace '[\r\n\x1E\x1F]+', ' ') + $FS + [Convert]::ToBase64String($u8.GetBytes((& $lireTexte))))
+      continue
+    }
     $b = $p[0].FindFirst($tout, $bouton)
     if ($commande -eq 'plus') {
       if ($b -and $b.Current.IsEnabled) {
@@ -984,6 +1007,10 @@ while ($null -ne ($ligne = [Console]::In.ReadLine())) {
   } catch { [Console]::Out.WriteLine('erreur' + $FS + ($_.Exception.Message -replace '[\r\n]+', ' ')) }
 }
 """
+
+
+def en_base64(texte):
+    return base64.b64encode(texte.encode("utf-8")).decode("ascii")
 
 
 class Lecteur:
@@ -1272,6 +1299,22 @@ class Windows:
     def valider_formulaire(self, hwnd, prix):
         """Enregistre la modification, si ce prix est toujours dans le champ. None si on ne sait pas."""
         reponse = self.lecteur.demander("valider", f"{hwnd} {prix:.2f}")
+        return None if reponse is None else reponse == "ok"
+
+    def courrier(self, hwnd, texte=None):
+        """
+        Champ de la conversation affichée, après y avoir mis ce texte s'il est donné : {prenom, texte}. "inconnu" si la
+        page n'a pas le champ et le bouton attendus, None si on ne sait pas.
+        """
+        reponse = self.lecteur.demander("courrier" if texte is None else "rediger", hwnd if texte is None else f"{hwnd} {en_base64(texte)}")
+        if not reponse or not reponse.startswith("courrier\x1f"):
+            return reponse and reponse.split("\x1f")[0]
+        _, nom, contenu = reponse.split("\x1f")
+        return {"prenom": re.sub(r"^\s*Message to\s+|\s*(\.{3}|…)\s*$", "", nom).strip(), "texte": base64.b64decode(contenu).decode("utf-8")}
+
+    def envoyer_courrier(self, hwnd, texte):
+        """Clique sur « Send », si ce texte est toujours dans le champ. None si on ne sait pas."""
+        reponse = self.lecteur.demander("envoyer", f"{hwnd} {en_base64(texte)}")
         return None if reponse is None else reponse == "ok"
 
     def fermer(self):

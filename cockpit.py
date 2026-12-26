@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Cockpit : pilote le relevé (script 1), l'optimiseur (script 2) et les ventes (script 3) depuis le navigateur.
+Cockpit : pilote le relevé (script 1), l'optimiseur (script 2), les ventes (script 3) et les messages (script 4) depuis le navigateur.
 
   double-clic sur Cardmarket.bat
   python cockpit.py [--port 8770] [--sans-navigateur]
@@ -46,7 +46,7 @@ _numeros = count(1)
 
 def version():
     """Change dès que le programme est modifié : le cockpit déjà ouvert sait alors qu'il doit redémarrer."""
-    return ",".join(str((RACINE / f).stat().st_mtime_ns) for f in ("cockpit.py", "1_scrap_listings.py", "3_ventes.py", "pays.py"))
+    return ",".join(str((RACINE / f).stat().st_mtime_ns) for f in ("cockpit.py", "1_scrap_listings.py", "3_ventes.py", "4_messages.py", "pays.py"))
 
 
 VERSION = version()
@@ -99,6 +99,7 @@ def charger(fichier):
 
 scrap = charger("1_scrap_listings.py")
 ventes = charger("3_ventes.py")
+messages = charger("4_messages.py")
 
 
 # ---------------------------------------------------------------- relevé
@@ -131,7 +132,7 @@ class Connexion:
 
 
 class Releve:
-    """Le travail en cours dans le navigateur, un seul à la fois : relevé, ajout au panier Cardmarket ou ventes."""
+    """Le travail en cours dans le navigateur, un seul à la fois : relevé, ajout au panier Cardmarket, ventes ou messages."""
 
     def __init__(self, sortie):
         self.sortie, self.verrou, self.connexion = sortie, threading.Lock(), Connexion()
@@ -203,6 +204,19 @@ class Releve:
                 notifier("Mes ventes : terminé" if reussi else "Mes ventes : à regarder", "Le détail est dans le cockpit.")
             return reussi
         self.lancer(genre, travail)
+
+    def ecrire_aux_vendeurs(self, liste, essai, adresse, delai):
+        def suivi(vendeur, resultat):
+            self.ajouts.append({"vendeur": vendeur, "resultat": resultat})
+
+        def travail(automate):
+            self.relais = scrap.Relais(adresse + "relais") if adresse else None
+            automate.delai = delai
+            reussi = messages.travailler(liste, automate, self.stop.is_set, self.connexion, self.relais, essai, suivi)
+            if self.relais and not self.stop.is_set():
+                notifier("Messages : terminé" if reussi else "Messages : à regarder", "Le détail est dans le cockpit.")
+            return reussi
+        self.lancer("messages", travail)
 
     def _travailler(self, travail):
         moi = threading.get_ident()
@@ -458,6 +472,40 @@ class Cockpit:
             raise Erreur(str(e) if isinstance(e, ValueError) else "Demande illisible.")
         self.releve.vendre("prix" if etapes == ["prix"] or "auto" in etapes else "ventes", etapes, bool(corps.get("tout")), changements,
                            bool(corps.get("essai")), self.adresse if corps.get("fond", True) else "", delai)
+        return self.releve.etat()
+
+    def tableau_messages(self, corps):
+        try:
+            return messages.tableau(corps.get("cles") or [], scrap.lire_listings())
+        except ValueError as e:
+            raise Erreur(str(e))
+
+    def regler_messages(self, corps):
+        try:
+            messages.regler(corps.get("langue"), corps.get("texte"), corps.get("vendeur"))
+        except ValueError as e:
+            raise Erreur(str(e))
+        return {"ok": True}
+
+    def noter_messages(self, corps):
+        """Cartes demandées à la main, ou à redemander."""
+        try:
+            messages.noter([str(c)[:500] for c in corps.get("cartes") or []], "envoyé" if corps.get("envoye") else "")
+        except ValueError as e:
+            raise Erreur(str(e))
+        return {"ok": True}
+
+    def envoyer_messages(self, corps):
+        if sys.platform != "win32":
+            raise Erreur("Les messages ne partent que sous Windows.")
+        try:
+            delai = min(600, max(10, int(corps.get("delai") or scrap.DELAI_ALERTE)))
+            liste = messages.verifier(corps.get("messages") or [])
+        except (KeyError, TypeError, ValueError) as e:
+            raise Erreur(str(e) if isinstance(e, ValueError) else "Demande illisible.")
+        if not liste:
+            raise Erreur("Aucun message à envoyer.")
+        self.releve.ecrire_aux_vendeurs(liste, bool(corps.get("essai")), self.adresse if corps.get("fond", True) else "", delai)
         return self.releve.etat()
 
     def arreter_releve(self, corps):
@@ -745,7 +793,8 @@ class Requete(BaseHTTPRequestHandler):
         c = self.cockpit
         actions = {"/api/listes": c.ajouter_liste, "/api/liste": c.modifier_liste, "/api/releve": c.lancer_releve,
                    "/api/remplir": c.remplir_panier, "/api/ventes/lancer": c.lancer_ventes, "/api/ventes/reglages": c.regler_ventes,
-                   "/api/releve/stop": c.arreter_releve,
+                   "/api/messages": c.tableau_messages, "/api/messages/regler": c.regler_messages, "/api/messages/noter": c.noter_messages,
+                   "/api/messages/envoyer": c.envoyer_messages, "/api/releve/stop": c.arreter_releve,
                    "/api/releve/reprendre": c.reprendre,
                    "/api/releve/connecte": c.confirmer_connexion, "/api/parcourir": c.parcourir, "/api/panier": c.panier,
                    "/api/affaires": c.affaires, "/api/colis": c.colis, "/api/vendeur": c.vendeur, "/api/nouveautes": c.nouveautes, "/api/historique": c.historique, "/api/correction": c.corriger,

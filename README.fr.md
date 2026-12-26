@@ -19,6 +19,7 @@ Il relève les offres de tes listes Wants, calcule le panier le moins cher port 
 - **Bonnes affaires** : les prix qui décrochent du marché, et un avis sur les autres cartes du même vendeur.
 - **Nouveautés** : ce qui a changé entre deux relevés, et l'historique des prix de chaque carte.
 - **Un vendeur** : toutes ses offres pour les cartes de tes listes, leur place face aux autres vendeurs et le colis où se trouve chaque carte.
+- **Messages** : une demande de photo toute prête pour chaque carte « à vérifier », dans la langue du vendeur.
 - **Écartés** : les cartes, offres et vendeurs que tu as mis de côté, à annuler en un clic.
 
 **Pour vendre**
@@ -87,6 +88,16 @@ Sur chaque écran, le titre donne le résultat et **Mes règles** résume les r�
 
 Tes choix s'affichent aussitôt, mais les colis ne se recalculent qu'avec **Relancer le calcul** : tu peux en enchaîner plusieurs. **Ne pas acheter** met une carte de côté, ou la garde seulement jusqu'à un prix.
 
+## Demander une photo aux vendeurs
+
+1. Marque les cartes douteuses **« à vérifier »** : le module **Messages** prépare un message par vendeur, avec la liste des cartes.
+2. La langue suit le pays du vendeur : français, allemand, espagnol ou italien, et anglais pour les autres pays. Tu peux la changer pour un vendeur.
+3. Modifie le message par défaut de chaque langue, ou seulement celui d'un vendeur. `{prenom}` devient le prénom affiché par Cardmarket.
+4. Lance **Essai sans envoyer** sur un vendeur : le message est écrit dans la conversation, puis effacé.
+5. Clique sur **Envoyer** et confirme. Les cartes passent dans **En attente de réponse**, où tu corriges leur état quand la photo arrive.
+
+Un message déjà présent dans la conversation n'est pas renvoyé, et tout s'arrête si le site ne confirme pas un envoi.
+
 ## Aligner ses prix de vente
 
 1. Dans **Mes ventes**, clique sur **Mettre à jour** : le cockpit lit tes offres, puis la page de chaque carte.
@@ -130,6 +141,7 @@ Le relevé s'appuie sur la mise en page de Cardmarket : si le site change, il pe
 | `2_optimiser_panier.py` | Calcul du panier, des colis et des bonnes affaires |
 | `pays.py` | Réglages personnels, pays et frais de port |
 | `3_ventes.py` | Lecture de tes offres, prix conseillés et modification sur le site |
+| `4_messages.py` | Messages aux vendeurs : modèles, suivi et envoi |
 
 ---
 

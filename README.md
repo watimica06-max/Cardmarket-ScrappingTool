@@ -19,6 +19,7 @@ It scans the offers for your Wants lists, works out the cheapest basket with shi
 - **Deals**: prices that break away from the market, and advice on the same seller's other cards.
 - **What's new**: what changed between two scans, and the price history of each card.
 - **A seller**: all their offers for the cards in your lists, their rank against other sellers, and the parcel each card is in.
+- **Messages**: a ready-made photo request for each card “to check”, in the seller's language.
 - **Set aside**: the cards, offers and sellers you have ruled out, undone in one click.
 
 **To sell**
@@ -87,6 +88,16 @@ On every screen, the title gives the result and **My rules** sums up the current
 
 Your choices show at once, but parcels are only recalculated with **Run the calculation again**, so you can make several in a row. **Do not buy** sets a card aside, or keeps it only up to a price.
 
+## Asking sellers for a photo
+
+1. Tag doubtful cards as **“to check”**: the **Messages** module prepares one message per seller, with the list of cards.
+2. The language follows the seller's country: French, German, Spanish or Italian, and English for other countries. You can change it for one seller.
+3. Edit the default message for each language, or only the one for a given seller. `{prenom}` becomes the first name shown by Cardmarket.
+4. Start a **Dry run** on one seller: the message is written in the conversation, then cleared.
+5. Click **Send** and confirm. The cards move to **Waiting for a reply**, where you correct their condition once the photo arrives.
+
+A message already in the conversation is not sent again, and everything stops if the site does not confirm a message.
+
 ## Aligning your selling prices
 
 1. In **My sales**, click **Update**: the cockpit reads your offers, then the page of each card.
@@ -132,6 +143,7 @@ The code and its comments are in French. `anglais.json` holds the English texts.
 | `2_optimiser_panier.py` | Works out baskets, parcels and deals |
 | `pays.py` | Personal settings, countries and shipping costs |
 | `3_ventes.py` | Reads your offers, suggests prices and changes them on the site |
+| `4_messages.py` | Messages to sellers: templates, tracking and sending |
 
 ---
 
