@@ -557,7 +557,7 @@ class Cockpit:
                     sans_nouveaux=bool(corps.get("sans_nouveaux")), exclus=tuple(str(v) for v in corps.get("exclus") or []),
                     cartes=tuple(str(c) for c in corps.get("cartes") or [])), optimiseur.ReglagesColis(
                     bonus=tuple((e, min(20.0, max(0.1, float(demandes.get(e, b))))) for e, b in defaut.bonus),
-                    affaire=nombre("affaire", 0, 95), ecart=nombre("ecart", 0, 1000), complement=nombre("complement", 0, 500),
+                    affaire=nombre("affaire", 0, 95), ecart=nombre("ecart", 0, 1000), rabais=nombre("rabais", 0, 500),
                     fois=nombre("fois", 0, 100), gain=nombre("gain", 0, 1000), cartes_min=int(nombre("cartes_min", 1, 40)),
                     par_colis=int(nombre("par_colis", 1, 50)), budget=nombre("budget", 0, 100000), prix_max=nombre("prix_max", 0, 100000), prix_min=nombre("prix_min", 0, 100000),
                     etats=tuple(e for e in optimiseur.ETATS if e in (corps.get("etats") or [])),

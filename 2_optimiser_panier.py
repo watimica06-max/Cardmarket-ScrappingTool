@@ -792,7 +792,7 @@ class ReglagesColis:
     bonus: tuple = (("MT", 2.0), ("NM", 1.85), ("EX", 1.7), ("GD", 1.5), ("LP", 1.3), ("PL", 1.15), ("PO", 1.0))
     affaire: float = 30.0       # une vraie affaire est au moins ce % sous sa valeur...
     ecart: float = 1.0          # ... et d'au moins ce montant
-    complement: float = 15.0    # une carte qui complète le colis économise au moins ce % de son prix
+    rabais: float = 10.0        # un complément coûte au moins ce % de moins que la même carte ailleurs, au même état ou mieux
     fois: float = 2.0           # au plus ce nombre de fois la moins chère tous états ; 0 = pas de limite
     gain: float = 2.0           # gain minimum d'un colis, port payé
     cartes_min: int = 1         # cartes par colis, au moins
@@ -860,6 +860,35 @@ def _trop_chere(o, groupe, part, fois):
 
 def _vraie_affaire(prix, valeur, reglages):
     return valeur - prix >= max(reglages.ecart, valeur * reglages.affaire / 100) - 1e-9
+
+
+def _avis(o, groupe, valeur, m, reglages):
+    """
+    Faut-il prendre cette offre ? (avis, offre comparable, offre en moins bon état), les offres valant (coût, offre) ou None.
+      affaire     nettement sous sa valeur : justifie un colis
+      complement  dans un colis déjà commandé, revient moins cher que d'acheter la même carte ailleurs, au même état ou mieux
+      trancher    pareil, mais un exemplaire en moins bon état est plus avantageux : jamais prise d'office
+      normale     sous sa valeur, sans rien économiser de notable par rapport à un achat ailleurs
+      chere       au-dessus de sa valeur, ou plus de « fois » la moins chère
+    Le port d'une carte compte ailleurs, pas ici : celui du colis est déjà payé.
+    """
+    b = m.bonus[o.etat]
+    couts = [(p.prix + m.part_de(p.vendeur), p) for p in groupe if p.vendeur != o.vendeur]
+    pareil = min((x for x in couts if m.bonus[x[1].etat] >= b), key=lambda x: x[0], default=None)
+    moindre = min((x for x in couts if m.bonus[x[1].etat] < b), key=lambda x: x[0], default=None)
+    # le bonus des états dit combien vaut un meilleur exemplaire : au-delà, le moins bon est plus avantageux
+    avantageux = min((x for x in couts if m.bonus[x[1].etat] < b and x[0] / m.bonus[x[1].etat] * b < o.prix - 1e-9), key=lambda x: x[0], default=None)
+    economise = (pareil[0] if pareil else valeur) - o.prix >= max(0.01, o.prix * reglages.rabais / 100) - 1e-9
+    if valeur - o.prix < 0.01:
+        return "chere", pareil, None
+    if _trop_chere(o, groupe, m.part_de, reglages.fois):
+        seul_moindre = moindre and not _trop_chere(o, [p for p in groupe if m.bonus[p.etat] >= b], m.part_de, reglages.fois)
+        return ("trancher" if seul_moindre and economise else "chere"), pareil, moindre
+    if _vraie_affaire(o.prix, valeur, reglages):
+        return "affaire", pareil, None
+    if not economise:
+        return "normale", pareil, None
+    return ("trancher" if avantageux else "complement"), pareil, avantageux
 
 
 # ---------------------------------------------------------------- historique et nouveautés
@@ -983,24 +1012,22 @@ def vendeur(config, reglages, nom):
         for p in groupe:
             if p.vendeur != nom:
                 couts[p.vendeur] = min(couts.get(p.vendeur, 1e9), (p.prix + m.part_de(p.vendeur)) / m.bonus[p.etat])
-        mien = (o.prix + m.part_de(nom)) / b if b else None
+        mien, pareil, moindre = (o.prix + m.part_de(nom)) / b if b else None, None, None
         if abimee:
             avis = "abimee"
         elif valeur is None:
             avis = "sans repère"
-        elif _trop_chere(o, groupe, m.part_de, reglages.fois):
-            avis = "chere"
-        elif _vraie_affaire(o.prix, valeur, reglages):
-            avis = "affaire"
         else:
-            avis = "complement" if valeur - o.prix >= max(0.01, o.prix * reglages.complement / 100) else "chere"
+            avis, pareil, moindre = _avis(o, groupe, valeur, m, reglages)
         resultat.append({
             "carte": m.cartes[o.carte].nom, "lien": lien, "etat": o.etat, "langue": o.langue, "reverse": o.reverse, "prix": o.prix,
             "stock": o.stock, "voulue": m.quantites[cle], "commentaire": o.commentaire, "verif": o.verif, "releve": o.releve,
             "valeur": None if valeur is None else round(valeur, 2), "avis": avis,
             "rang": None if mien is None else 1 + sum(c < mien - 1e-9 for c in couts.values()), "sur": 1 + len(couts),
+            **{k: x and {"cout": round(x[0], 2), "prix": x[1].prix, "etat": x[1].etat, "vendeur": x[1].vendeur}
+               for k, x in (("pareil", pareil), ("moindre", moindre))},
             "ailleurs": [[p.prix, p.etat, p.reverse, p.vendeur] for p in groupe if p.vendeur != nom][:8]})
-    ordre = {"affaire": 0, "complement": 1, "chere": 2, "sans repère": 3, "abimee": 4}
+    ordre = {"affaire": 0, "complement": 1, "trancher": 2, "normale": 3, "chere": 4, "sans repère": 5, "abimee": 6}
     resultat.sort(key=lambda x: (ordre[x["avis"]], x["prix"] - (x["valeur"] or 0), x["carte"]))
     return {"nom": nom, "connu": nom in noms, "ventes": VENTES.get(nom.lower(), ""), "nouveau": nom.lower() in NOUVEAUX_VENDEURS,
             "pays": pays_vendeur(nom), "tranches": tranches(m.frais, nom), "offres": resultat, "vendeurs": noms}
@@ -1028,7 +1055,7 @@ def colis(config, reglages, limite_s=30):
     Reverse n'augmentent pas la valeur d'une carte dont au moins deux normales sont en vente.
     Gain d'un colis : valeur de ses cartes - prix - port. Un seul calcul choisit tous les colis à la fois, de façon
     à gagner le plus possible : aucune carte n'est obligatoire, une carte n'est prise que dans la quantité voulue, et
-    chaque colis contient au moins une vraie affaire. Les filtres (prix, états, Reverse) limitent ce qu'on achète, pas
+    chaque colis contient au moins une vraie affaire, que d'autres cartes complètent (voir _avis). Les filtres (prix, états, Reverse) limitent ce qu'on achète, pas
     les prix qui servent de référence. Un colis gardé reste tel quel : le calcul s'adapte autour, budget compris, et
     signale dans « conflits » ce qu'il gagnerait à le modifier (voir _conflits).
     """
@@ -1037,6 +1064,21 @@ def colis(config, reglages, limite_s=30):
     groupes, noms, quantites, references = m.groupes, m.noms, m.quantites, m.references
     plafonds, refusees = dict(reglages.plafonds), {
         (g["vendeur"], x["lien"].split("?")[0], x["etat"], x["reverse"], x["prix"]) for g in reglages.gardes for x in g.get("refusees", ())}
+
+    avis = {}                                                          # (offre, clé) -> avis, le même à chaque calcul
+    def avis_de(o, cle, valeur):
+        if (id(o), cle) not in avis:
+            avis[id(o), cle] = _avis(o, groupes[cle], valeur, m, reglages)[0]
+        return avis[id(o), cle]
+
+    def permise(o, cle):
+        """L'offre respecte les filtres, les prix maximum par carte et les refus de l'utilisateur."""
+        return not (reglages.etats and o.etat not in reglages.etats or o.prix < reglages.prix_min
+                    or reglages.reverses and o.reverse != (reglages.reverses == "seules")
+                    or reglages.prix_max and o.prix > reglages.prix_max
+                    or o.prix > plafonds.get(cle[0], o.prix)
+                    or (o.vendeur, cle[0], o.etat, o.reverse, o.prix) in refusees
+                    or config.sans_nouveaux and o.vendeur.lower() in NOUVEAUX_VENDEURS)
 
     def resoudre(figes, limite):
         """Le meilleur choix autour des colis figés donnés. Des autres colis gardés, seules les cartes ajoutées à la main restent."""
@@ -1053,15 +1095,10 @@ def colis(config, reglages, limite_s=30):
                 continue
             for o in groupe:
                 valeur = references[cle] * bonus[o.etat]
-                if (signature(o, cle) in deja or o.vendeur in noms_figes or reglages.etats and o.etat not in reglages.etats or o.prix < reglages.prix_min
-                        or reglages.reverses and o.reverse != (reglages.reverses == "seules")
-                        or valeur - o.prix < max(0.01, o.prix * reglages.complement / 100) or reglages.prix_max and o.prix > reglages.prix_max
-                        or o.prix > plafonds.get(cle[0], o.prix)
-                        or (o.vendeur, cle[0], o.etat, o.reverse, o.prix) in refusees
-                        or config.sans_nouveaux and o.vendeur.lower() in NOUVEAUX_VENDEURS
-                        or _trop_chere(o, groupe, m.part_de, reglages.fois)):
+                if (signature(o, cle) in deja or o.vendeur in noms_figes or not permise(o, cle)
+                        or avis_de(o, cle, valeur) not in ("affaire", "complement")):
                     continue
-                utiles.append((o, cle, valeur, _vraie_affaire(o.prix, valeur, reglages)))
+                utiles.append((o, cle, valeur, avis_de(o, cle, valeur) == "affaire"))
         depense = sum(c["prix"] + c["port"] for c in gardes)
         reste = replace(reglages, budget=reglages.budget and max(0.01, reglages.budget - depense),
                         colis_max=reglages.colis_max and max(-1, reglages.colis_max - len(gardes)) or (-1 if reglages.colis_max else 0))
@@ -1087,7 +1124,14 @@ def colis(config, reglages, limite_s=30):
             "nom": vendeur, "ventes": VENTES.get(vendeur.lower(), ""), "nouveau": vendeur.lower() in NOUVEAUX_VENDEURS,
             "envoi": envoi, "port": port, "prix": round(prix, 2), "valeur": round(valeur, 2), "gain": round(valeur - prix - port, 2),
             "lignes": [_ligne_colis(cartes, o, cle, v, vraie, q) for o, cle, v, vraie, q in sorted(lignes, key=lambda x: x[0].prix - x[2])]})
+    a_trancher = defaultdict(list)                                     # vendeur -> offres que seul l'utilisateur peut choisir
+    for cle in noms:
+        if references.get(cle) is not None and restantes[cle] > 0:
+            for o in groupes[cle]:
+                if permise(o, cle) and avis_de(o, cle, references[cle] * bonus[o.etat]) == "trancher":
+                    a_trancher[o.vendeur].append({"lien": cartes[o.carte].lien, "etat": o.etat, "langue": o.langue, "reverse": o.reverse, "prix": o.prix})
     for c in gardes + resultat:
+        c["trancher"] = a_trancher[c["nom"]]
         c["tranches"] = tranches(frais, c["nom"])                      # pour recalculer le port dans la page
         c["pays"] = pays_vendeur(c["nom"])
         for x in c["lignes"]:

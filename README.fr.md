@@ -75,6 +75,8 @@ Dans **Colis à prendre**, **Garder ce colis** retient les colis que tu comptes 
 
 Clique sur le nom d'un vendeur pour voir ses autres cartes. **Ajouter au colis** force une carte dans son colis, puis **Relancer le calcul** réorganise les autres colis autour.
 
+Une carte complète un colis si elle coûte au moins 10 % de moins que la même carte ailleurs, au même état ou mieux, port compris. Si un exemplaire en moins bon état est plus avantageux, elle n'est pas ajoutée d'office : la page du vendeur l'affiche **À toi de trancher** et explique pourquoi. Un lien sur chaque colis indique combien de cartes attendent ta décision.
+
 Le cockpit peut ajouter les cartes à ton panier Cardmarket. Il ne passe jamais la commande.
 
 Si une photo ou un message du vendeur change la donne, le menu **Corriger** écarte l'offre ou rectifie son état. La correction vaut partout et reste après un nouveau relevé. En attendant une réponse, **Marquer « à vérifier »** pose un repère sur l'offre, et un filtre montre les colis concernés.

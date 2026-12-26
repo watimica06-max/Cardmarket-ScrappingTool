@@ -101,7 +101,7 @@ button.nom .ligne{display:flex;flex-wrap:wrap;gap:.2rem .4rem;align-items:center
 .offres .moi{background:var(--jaune);color:var(--sur-jaune);font-weight:700}
 .actions{display:grid;gap:.5rem}.actions select,.actions button{width:100%;max-width:none}.actions button.lien{width:auto;justify-self:start}
 .raison{min-width:11rem}.raison strong{color:var(--accent)}.raison.vide strong{color:inherit}.autres{min-width:9.5rem}td.carte{min-width:11rem}
-.baisse{color:var(--baisse)!important}.hausse{color:var(--accent)!important}
+.baisse{color:var(--baisse)!important}.hausse{color:var(--accent)!important}.decide{font-weight:700}
 .conflit{border-left:4px solid var(--alerte-trait);padding:.2rem 0 .2rem 1rem}.conflit+.conflit{margin-top:1.2rem}.conflit ul{margin:.4rem 0;padding-left:1.2rem}
 .onglets{gap:.25rem}.onglets button{border-color:transparent;background:none;padding:0 .9rem}.onglets button[aria-pressed=true]{background:var(--nuit);color:#fff}
 @media(prefers-color-scheme:dark){.onglets button[aria-pressed=true]{background:var(--texte);color:var(--fond)}}
@@ -234,11 +234,11 @@ select.corriger{max-width:9.5rem;padding:.2rem .5rem;min-height:36px;border-colo
       <div class="champs">
         <label>Vraie affaire : au moins (%) sous sa valeur <input type="number" id="k-affaire" min="0" max="95" step="5"></label>
         <label>et au moins (€) sous sa valeur <input type="number" id="k-ecart" min="0" step="0.5"></label>
-        <label>Complément : économise au moins (% du prix) <input type="number" id="k-complement" min="0" step="5"></label>
+        <label>Complément : au moins (%) de moins qu'ailleurs <input type="number" id="k-rabais" min="0" step="5"></label>
         <label>Jamais plus de (× la moins chère, tous états) <input type="number" id="k-fois" min="0" step="0.5"></label>
         <label>Cartes prises d'habitude par vendeur <input type="number" id="k-par_colis" min="1" max="50"></label>
       </div>
-      <p class="doux petit" style="margin-top:.8rem">Valeur d'une carte = ce qu'elle coûte sans chance particulière : le 3e vendeur le moins cher à état égal, part de port comprise. Gain d'un colis = valeur de ses cartes − prix − port. Chaque colis contient au moins une vraie affaire.</p>
+      <p class="doux petit" style="margin-top:.8rem">Valeur d'une carte = ce qu'elle coûte sans chance particulière : le 3e vendeur le moins cher à état égal, part de port comprise. Gain d'un colis = valeur de ses cartes − prix − port. Chaque colis contient au moins une vraie affaire. Un complément coûte moins cher que la même carte ailleurs, au même état ou mieux, port compris. S'il existe un exemplaire moins bon mais plus avantageux, la carte n'est pas prise d'office : la page du vendeur te laisse trancher.</p>
     </details>
     <div class="rang" style="margin-top:1rem"><button type="submit" class="fort" id="k-chercher">Recalculer</button><button type="button" class="lien" id="k-depart">Revenir aux réglages de départ</button></div>
   </form>
@@ -1132,7 +1132,7 @@ $("#e-texte").oninput = () => dessinerEcartes();
 
 /* ---------- colis à prendre */
 let resColis = null, triColis = "gain", attenteVue = 30, tourColis = 0;
-const DEPART_K = {budget: 0, prix_min: 0, prix_max: 0, gain: 2, cartes_min: 1, colis_max: 0, affaire: 30, ecart: 1, complement: 15, fois: 2, par_colis: 3, listes: [], etats: [], reverses: "", nouveaux: true,
+const DEPART_K = {budget: 0, prix_min: 0, prix_max: 0, gain: 2, cartes_min: 1, colis_max: 0, affaire: 30, ecart: 1, rabais: 10, fois: 2, par_colis: 3, listes: [], etats: [], reverses: "", nouveaux: true,
   bonus: {MT: 2, NM: 1.85, EX: 1.7, GD: 1.5, LP: 1.3, PL: 1.15, PO: 1}};
 let reglagesK = {...DEPART_K, ...lire("colis", {})};
 reglagesK.bonus = {...DEPART_K.bonus, ...reglagesK.bonus};
@@ -1145,7 +1145,7 @@ const aujourdhui = () => new Date().toLocaleDateString("fr-CA");
 const noterSansAchat = () => garder("sans-achat", [...sansAchat]);
 function oublierHier() { for (const [c, v] of sansAchat) if (v.quoi === "jour" && v.date !== aujourdhui()) v.prix ? sansAchat.set(c, {...v, quoi: "seuil"}) : sansAchat.delete(c); noterSansAchat(); }
 const MIN_K = {cartes_min: 1, par_colis: 1}, SANS_LIMITE = ["budget", "prix_min", "prix_max", "colis_max"];
-const CHAMPS_K = ["budget", "prix_min", "prix_max", "gain", "cartes_min", "colis_max", "affaire", "ecart", "complement", "fois", "par_colis"];
+const CHAMPS_K = ["budget", "prix_min", "prix_max", "gain", "cartes_min", "colis_max", "affaire", "ecart", "rabais", "fois", "par_colis"];
 for (const k of CHAMPS_K) $("#k-" + k).onchange = e => { reglagesK[k] = Math.max(MIN_K[k] || 0, parseFloat(e.target.value) || 0); noterK(); };
 $("#k-reverses").onchange = e => { reglagesK.reverses = e.target.value; noterK(); };
 $("#k-nouveaux").onchange = e => { reglagesK.nouveaux = e.target.checked; noterK(); };
@@ -1376,7 +1376,7 @@ function dessinerColis() {
   const autre = ([p, e, rev]) => `${e}${rev ? " Rev." : ""} ${p.toLocaleString(REGION, {minimumFractionDigits: 2})}`;
   const lignesTous = tous.flatMap(c => c.lignes.map(x => [c, x])), choisi = lignesTous.find(([c, x]) => cleAchat(c, x) === colisChoisi) || lignesTous[0];
   const colis = c => {
-    const k = coches.get(c), garde = estGarde(c);
+    const k = coches.get(c), garde = estGarde(c), aChoisir = resteATrancher(c.nom, c.trancher || []);
     return h("div", {className: "bloc table"},
       h("div", {className: "haut rang"},
         h("div", {}, h("h3", {}, nomVendeur(c.nom)),
@@ -1401,6 +1401,7 @@ function dessinerColis() {
           : h("button", {disabled: !k.lignes.length, title: t("Retient les cartes cochées de ce colis. Au prochain calcul, elles restent, et je te demande de trancher si je trouve mieux"), onclick: tenter(() => garderColis(k, c.lignes.filter(x => horsColis.has(cleAchat(c, x)))))}, t("Garder ce colis")),
         h("button", {disabled: !k.lignes.length, title: t("Tu as passé la commande : ses cartes cochées ne sont plus proposées"), onclick: tenter(() => commander(k))}, t("C'est commandé")),
         h("button", {title: t`Toutes les cartes de tes listes chez ${c.nom}`, onclick: () => ouvrirVendeur(c.nom)}, t("Compléter ce colis")),
+        aChoisir.length ? h("button", {className: "lien", title: t("Bon prix pour leur état, mais il existe moins cher en moins bon état : à toi de voir"), onclick: () => { carteFiche = cleFiche(aChoisir[0]); ouvrirVendeur(c.nom); }}, t`${pluriel(nbCartes(aChoisir), t("carte"))} à trancher`) : "",
         garde ? "" : h("button", {className: "lien pousse", title: t("Recalculer sans ce vendeur, ici et dans le module Panier"), onclick: () => { reglages.exclus = [...new Set([...reglages.exclus, c.nom])]; changer(); apresChangement(); }}, t("Exclure ce vendeur"))));
   };
   const RAISON = {"sans repère": t("moins de 3 vendeurs, pas de prix de référence"), port: t("une bonne offre existe, mais le port mange le gain, ou tes limites sont atteintes"), prix: t("prix alignés")};
@@ -1449,7 +1450,7 @@ async function montrerFiche() {
   resFiche = r; dessinerFiche();
   if (!resColis) await chercherColis();
 }
-const AVIS_FICHE = {affaire: [t("Vraie affaire"), "hausse"], complement: [t("Bon complément"), "hausse"], chere: [t("Trop chère pour toi"), "doux"], "sans repère": [t("Pas de prix de référence"), "doux"], abimee: [t("Abîmée d'après le vendeur"), "baisse"]};
+const AVIS_FICHE = {affaire: [t("Vraie affaire"), "hausse"], complement: [t("Bon complément"), "hausse"], trancher: [t("À toi de trancher"), "decide"], normale: [t("Prix normal"), "doux"], chere: [t("Trop chère"), "doux"], "sans repère": [t("Pas de prix de référence"), "doux"], abimee: [t("Abîmée d'après le vendeur"), "baisse"]};
 /* Le colis de ce vendeur tel qu'il est maintenant : gardé avec tes ajouts, sinon proposé par le calcul. */
 function colisDuVendeur(nom) {
   const g = gardes.find(g => g.vendeur === nom), p = resColis?.colis.find(c => c.nom === nom) || resColis?.gardes.find(c => c.nom === nom);
@@ -1467,10 +1468,27 @@ function boutonsColis(x) {
   return !dedans ? h("button", {title: t("Force cette carte dans le colis de ce vendeur, qui devient un colis gardé"), onclick: tenter(() => ajouterAuColis(resFiche.nom, x))}, t("Ajouter au colis"))
     : ici.garde ? h("button", {title: t("La carte pourra être reprise chez un autre vendeur"), onclick: tenter(() => retirerDuColis({nom: resFiche.nom}, x))}, t("Retirer du colis")) : "";
 }
+/* Les cartes à trancher chez un vendeur : ni écartées, ni mises de côté, ni déjà dans ce colis ou dans un colis gardé. */
+function resteATrancher(nom, offres) {
+  const prises = new Set([...colisDuVendeur(nom).lignes, ...gardes.flatMap(g => g.lignes)].map(l => chemin(l.lien)));
+  return offres.filter(x => { const c = sansAchat.get(chemin(x.lien)); return !prises.has(chemin(x.lien)) && correctionDe(nom, x)?.avis !== "ecarter" && !(c && (c.quoi !== "seuil" || x.prix > c.prix + 1e-9)); });
+}
+const nbCartes = offres => new Set(offres.map(x => chemin(x.lien))).size;
+/* Pourquoi cet avis : ce que la même carte coûterait ailleurs. */
+function raisonFiche(x) {
+  const ou = o => t`${o.etat} à ${euros(o.prix)} chez ${o.vendeur}, ${euros(o.cout)} avec le port`, p = x.pareil, m = x.moindre, ecart = p ? p.cout - x.prix : 0;
+  if (x.avis === "trancher") return t`Bon prix pour un exemplaire ${x.etat}, mais il existe moins cher en moins bon état : ${ou(m)}. À ajouter si le meilleur état vaut pour toi ${euros(x.prix - m.cout)} de plus.`;
+  if (x.avis === "chere" && x.valeur - x.prix >= 0.01) return t`Plus de ${reglagesK.fois.toLocaleString(REGION)} × la moins chère : ${ou(m && (!p || m.cout < p.cout) ? m : p)}.`;
+  if (!["complement", "normale"].includes(x.avis)) return "";
+  if (!p) return t("Aucune autre offre au même état ou mieux : comparée à sa valeur.");
+  return ecart >= 0.01 ? x.avis === "normale" ? t`Seulement ${euros(ecart)} de moins qu'ailleurs, au même état ou mieux : ${ou(p)}.` : t`${euros(ecart)} de moins qu'ailleurs, au même état ou mieux : ${ou(p)}.`
+    : t`Pas moins chère qu'ailleurs, au même état ou mieux : ${ou(p)}.`;
+}
 function detailFiche(x) {
   carteFiche = cleFiche(x);
-  const sous = x.valeur === null ? 0 : x.valeur - x.prix;
+  const sous = x.valeur === null ? 0 : x.valeur - x.prix, raison = raisonFiche(x);
   $("#detail-vendeur").replaceChildren(h("div", {className: "bloc detail"}, enTeteDetail(x, resFiche.nom, x.valeur === null ? t("pas de prix de référence") : t`${euros(Math.abs(sous))} ${sous < 0 ? t("au-dessus de") : t("sous")} sa valeur de ${euros(x.valeur)}`),
+    raison ? h("p", {style: "margin:0"}, h("strong", {}, AVIS_FICHE[x.avis][0]), h("br"), raison) : "",
     x.commentaire ? mot({commentaire: x.commentaire, defauts: []}) : "",
     h("div", {className: "actions"}, boutonsColis(x)),
     h("div", {}, h("h4", {style: "margin-bottom:.4rem"}, t("Les offres les moins chères")), listeOffres(x, x.ailleurs)),
@@ -1482,7 +1500,7 @@ function dessinerFiche() {
   $("#h-vendeur").textContent = r.nom;
   const ecartees = corrections.filter(c => c.vendeur === r.nom && c.avis === "ecarter").length, exclu = reglages.exclus.some(v => v.toLowerCase() === r.nom.toLowerCase());
   const offres = r.offres.filter(x => correctionDe(r.nom, x)?.avis !== "ecarter"), k = colisDuVendeur(r.nom), somme = f => k.lignes.reduce((s, l) => s + f(l) * l.quantite, 0);
-  const nb = somme(() => 1), prix = somme(l => l.prix), envoi = nb ? envoiPour(r, nb, prix) : null, bonnes = offres.filter(x => ["affaire", "complement"].includes(x.avis)).length;
+  const nb = somme(() => 1), prix = somme(l => l.prix), envoi = nb ? envoiPour(r, nb, prix) : null, bonnes = offres.filter(x => ["affaire", "complement"].includes(x.avis)).length, aTrancher = nbCartes(resteATrancher(r.nom, offres.filter(x => x.avis === "trancher")));
   const choisie = offres.find(x => cleFiche(x) === carteFiche) || offres[0];
   const infos = h("div", {className: "bloc"},
     h("div", {className: "rang"}, h("span", {className: "doux"}, `${r.ventes === "" ? t("ventes inconnues") : pluriel(+r.ventes, t("vente"))}${ailleursPays(r.pays)}, `, surCardmarket(r.nom)),
@@ -1491,7 +1509,7 @@ function dessinerFiche() {
     h("p", {style: "margin:.6rem 0 0"}, nb ? [h("strong", {}, k.garde ? t`Colis gardé : ${pluriel(nb, t("carte"))}, ${euros(prix + (envoi ? envoi.cout : 0))}` : t`Colis proposé : ${pluriel(nb, t("carte"))}, ${euros(prix + (envoi ? envoi.cout : 0))}`), envoi ? t`, dont ${euros(envoi.cout)} de port. ` : ". ",
       h("button", {className: "lien", onclick: () => { vueK = k.garde ? "gardes" : "tous"; aller("colis"); }}, t("Voir mes colis"))] : t("Aucun colis chez ce vendeur pour l'instant. Ajoute une carte pour en créer un.")));
   zone.replaceChildren(infos, !offres.length ? h("div", {className: "bloc"}, r.connu ? t("Aucune carte de tes listes chez ce vendeur.") : t("Ce vendeur n'est pas dans ton dernier relevé.")) : h("div", {className: "bloc table"},
-    h("div", {className: "haut"}, h("h2", {}, t`${pluriel(offres.length, t("offre"))} de tes listes`), h("p", {className: "doux"}, bonnes ? t`Dont ${bonnes} à un prix intéressant. La place compare les vendeurs à état égal, port compris.` : t("Aucune à un prix intéressant. La place compare les vendeurs à état égal, port compris."), bonnes ? " " + t("Un bon complément vaut le coup si tu commandes déjà chez ce vendeur.") : "")),
+    h("div", {className: "haut"}, h("h2", {}, t`${pluriel(offres.length, t("offre"))} de tes listes`), h("p", {className: "doux"}, bonnes ? t`Dont ${bonnes} à un prix intéressant. La place compare les vendeurs à état égal, port compris.` : t("Aucune à un prix intéressant. La place compare les vendeurs à état égal, port compris."), bonnes ? " " + t("Un bon complément vaut le coup si tu commandes déjà chez ce vendeur.") : "", aTrancher ? " " + t`À trancher : ${pluriel(aTrancher, t("carte"))}, car il existe un exemplaire moins cher en moins bon état.` : "")),
     h("div", {className: "defile"}, h("table", {}, entete([t("Carte"), t("Autres offres (en jaune, celle-ci)"), t("Place"), t(">Prix"), t("Dans quel colis"), ""]), h("tbody", {}, offres.map(x => {
       const places = placesDansColis(x), cote = sansAchat.get(chemin(x.lien)), [texte, classe] = AVIS_FICHE[x.avis];
       return h("tr", {className: x === choisie ? "choisi" : ""},
