@@ -646,7 +646,10 @@ function ouvrirVendeur(nom) {
 const nomVendeur = (nom, texte = nom) => h("button", {type: "button", className: "vendeur", title: t`Toutes les cartes de tes listes chez ${nom}`, onclick: () => ouvrirVendeur(nom)}, texte);
 const surCardmarket = nom => lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(nom)}/Offers/Singles`, "Cardmarket");
 const vues = {colis: () => montrerColis(), panier: () => montrerPanier(), nouveautes: () => montrerNouveautes(), affaires: () => montrerAffaires(), vendeur: () => montrerFiche(), ecartes: () => montrerEcartes(), releve: null, ventes: () => chargerVentes(), vendeurs: () => chargerVendeurs(), frais: () => chargerFrais(), reglages: () => dessinerReglages()};
-function aller(vue) {
+/* « Précédent » et « Suivant » du navigateur passent d'un écran à l'autre : chaque écran est une étape de l'historique. */
+history.scrollRestoration = "manual";
+function aller(vue, nouvelle = true) {
+  const avant = Object.keys(vues).find(v => !$("#vue-" + v).hidden), y = scrollY;
   const [, nom] = vue.match(/^vendeur=(.+)$/) || [];            // #vendeur=pseudo
   if (nom) { fiche = decodeURIComponent(nom); vue = "vendeur"; }
   if (!(vue in vues)) vue = "colis";
@@ -654,9 +657,19 @@ function aller(vue) {
   $("#zone-historique").hidden = true; montrerSuivi();
   const onglet = vue === "frais" ? "vendeurs" : vue;            // deux vues, une seule entrée de menu
   $$("#nav button").forEach(b => b.dataset.vue === onglet ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
-  history.replaceState(null, "", "#" + vue + (vue === "vendeur" && fiche ? "=" + encodeURIComponent(fiche) : ""));
-  if (vues[vue]) tenter(vues[vue])();
+  const adresse = "#" + vue + (vue === "vendeur" && fiche ? "=" + encodeURIComponent(fiche) : "");
+  if (nouvelle && adresse !== location.hash) {
+    history.replaceState({...history.state, y}, "");             // où tu en étais, pour y revenir
+    history.pushState({de: avant}, "", adresse);
+  } else history.replaceState(history.state, "", adresse);
+  return vues[vue] ? tenter(vues[vue])() : undefined;
 }
+window.onpopstate = async e => {
+  const y = e.state?.y || 0, fini = aller(location.hash.slice(1) || "colis", false);
+  scrollTo(0, y);
+  const la = scrollY; await fini;
+  if (scrollY === la) scrollTo(0, y);                            // la page était encore trop courte
+};
 $$("#nav button").forEach(b => b.onclick = () => aller(b.dataset.vue));
 $$("[data-aller]").forEach(b => b.onclick = () => aller(b.dataset.aller));
 
@@ -1178,7 +1191,6 @@ async function montrerColis() {
   if (!etat.modes.length) return;                              // page pas encore chargée : chargerEtat rappelle
   remplirK(); oublierHier();
   corrections = (await api("corrections")).corrections; dessinerColis(); dessinerRelance();
-  if (!resColis && etat.cartes.some(c => c.releve)) await chercherColis();
 }
 function demandeColis() {
   const listes = etat.listes.filter(l => !reglagesK.listes.length || reglagesK.listes.includes(l.cle));
@@ -1187,32 +1199,32 @@ function demandeColis() {
     sans_nouveaux: reglages.sans_nouveaux || !reglagesK.nouveaux, exclus: reglages.exclus};
 }
 /*
-  Rien ne se recalcule tout seul : tes choix s'affichent aussitôt, et le bouton « Relancer le calcul » les prend tous en compte.
+  Les colis se calculent une fois, à l'ouverture du cockpit. Ensuite, rien ne se recalcule tout seul : tes choix s'affichent aussitôt, et le bouton « Relancer le calcul » les prend tous en compte.
   Un résultat est périmé quand la demande, les données ou une correction ont changé depuis.
 */
 let revision = 0, cleResColis = "", cleResNouv = "", calculs = {colis: 0, nouveautes: 0};
 const cleCalcul = () => JSON.stringify([demandeColis(), revision, etat.reglages, etat.cartes.map(c => [c.releve, c.offres])]);
 function dessinerRelance() {
   if (!etat.modes.length) return;
-  const cle = cleCalcul();
+  const cle = cleCalcul(), releve = etat.cartes.some(c => c.releve);
   for (const [vue, resultat, faite] of [["colis", resColis, cleResColis], ["nouveautes", resNouv, cleResNouv], ["vendeur", resColis, cleResColis]]) {
-    const zone = $(`[data-relance=${vue}]`), perime = !!resultat && faite !== cle, encours = calculs[vue === "vendeur" ? "colis" : vue] > 0;
+    const zone = $(`[data-relance=${vue}]`), perime = resultat ? faite !== cle : vue !== "nouveautes" && releve, encours = calculs[vue === "vendeur" ? "colis" : vue] > 0;
     zone.classList.toggle("perime", perime && !encours);
     zone.replaceChildren(h("button", {type: "button", className: perime ? "jaune" : "", disabled: encours || !perime, onclick: tenter(vue === "nouveautes" ? chercherNouveautes : chercherColis)},
       encours ? t("Calcul en cours…") : perime ? t("Relancer le calcul") : resultat ? t("Calcul à jour") : t("Relancer le calcul")),
-      perime && !encours ? h("span", {className: "petit doux"}, t("Tes derniers changements ne sont pas encore pris en compte.")) : "");
+      perime && resultat && !encours ? h("span", {className: "petit doux"}, t("Tes derniers changements ne sont pas encore pris en compte.")) : "");
   }
 }
 async function chercherColis() {
   oublierHier();
   const moi = ++tourColis, cle = cleCalcul();
-  calculs.colis++; dessinerRelance(); $("#k-info").textContent = resColis ? "" : t("Calcul en cours…"); $("#zone-colis").classList.add("fige");
+  calculs.colis++; dessinerRelance(); $("#k-info").textContent = resColis ? "" : t("Calcul en cours…"); $("#zone-colis").classList.add("fige"); if (!resColis) dessinerColis();
   try {
     const r = await api("colis", demandeColis());
     if (moi !== tourColis) return;                             // une demande plus récente est partie
     resColis = r; cleResColis = cle; dessinerColis();
     if (!$("#vue-vendeur").hidden) dessinerFiche();
-  } finally { calculs.colis--; if (moi === tourColis) { $("#k-info").textContent = ""; $("#zone-colis").classList.remove("fige"); } dessinerRelance(); }
+  } finally { calculs.colis--; if (moi === tourColis) { $("#k-info").textContent = ""; $("#zone-colis").classList.remove("fige"); if (!resColis) dessinerColis(); } dessinerRelance(); }
 }
 /* Montre tout de suite l'effet d'un choix, sans calcul. */
 function apresChangement() {
@@ -1363,7 +1375,7 @@ function detailColis(c, x, garde) {
 function dessinerColis() {
   const zone = $("#zone-colis"), r = resColis, titre = $("#h-colis");
   pucesColis();
-  if (!r) { titre.textContent = t("Colis à prendre"); $("#detail-colis").replaceChildren(); return zone.replaceChildren(h("div", {className: "bloc doux"}, etat.cartes.some(c => c.releve) ? t("Calcul en cours…") : t("Relève d'abord une liste."))); }
+  if (!r) { titre.textContent = t("Colis à prendre"); $("#detail-colis").replaceChildren(); return zone.replaceChildren(h("div", {className: "bloc doux"}, !etat.cartes.some(c => c.releve) ? t("Relève d'abord une liste.") : calculs.colis ? t("Calcul en cours…") : t("Pas encore de calcul : clique sur « Relancer le calcul »."))); }
   const neuves = c => c.lignes.filter(x => x.evolution && x.evolution[0] !== "hausse").length;
   const tri = {gain: (a, b) => b.gain - a.gain, pct: (a, b) => b.gain / b.valeur - a.gain / a.valeur, cartes: (a, b) => b.lignes.length - a.lignes.length || b.gain - a.gain, total: (a, b) => a.prix + a.port - b.prix - b.port,
     nouveau: (a, b) => neuves(b) - neuves(a) || b.gain - a.gain}[triColis];
@@ -1435,7 +1447,7 @@ let attenteOuverte = false;
 /* ---------- un vendeur : ses cartes de tes listes, leur place parmi les autres offres, et le colis où elles sont */
 let resFiche = null, tourFiche = 0, carteFiche = null;
 $("#f-chercher").onsubmit = e => { e.preventDefault(); const nom = $("#f-nom").value.trim(); if (nom) ouvrirVendeur(nom); };
-$("#f-retour").onclick = () => aller(retourFiche || "colis");
+$("#f-retour").onclick = () => history.state?.de === retourFiche ? history.back() : aller(retourFiche || "colis");
 async function montrerFiche() {
   if (!etat.modes.length) return;                              // page pas encore chargée : chargerEtat rappelle
   const moi = ++tourFiche, retour = $("#f-retour"), nomRetour = $(`#nav [data-vue="${retourFiche}"]`)?.textContent;
@@ -1448,7 +1460,6 @@ async function montrerFiche() {
   corrections = k.corrections; $("#f-noms").replaceChildren(...r.vendeurs.map(v => h("option", {value: v})));
   if (!fiche) return;
   resFiche = r; dessinerFiche();
-  if (!resColis) await chercherColis();
 }
 const AVIS_FICHE = {affaire: [t("Vraie affaire"), "hausse"], complement: [t("Bon complément"), "hausse"], trancher: [t("À toi de trancher"), "decide"], normale: [t("Prix normal"), "doux"], chere: [t("Trop chère"), "doux"], "sans repère": [t("Pas de prix de référence"), "doux"], abimee: [t("Abîmée d'après le vendeur"), "baisse"]};
 /* Le colis de ce vendeur tel qu'il est maintenant : gardé avec tes ajouts, sinon proposé par le calcul. */
@@ -1517,29 +1528,29 @@ function dessinerFiche() {
         h("td", {}, frise(x.prix, x.ailleurs.map(a => [a[0], texteOffre(a)]))),
         h("td", {}, x.rang === null ? "–" : h("strong", {}, t`${x.rang} sur ${x.sur}`), h("div", {className: "petit " + classe}, texte)),
         h("td", {className: "n"}, h("div", {className: "fort-prix"}, euros(x.prix)), x.valeur === null ? "" : h("div", {className: "doux petit"}, t`vaut ${euros(x.valeur)}`)),
-        h("td", {className: "petit"}, places.length ? places.map(([v, l, garde]) => h("div", {}, v === r.nom ? h("strong", {}, memeLigne(l, x) ? t("ce colis") : t("ce colis, autre exemplaire")) : nomVendeur(v), ` ${l.etat} ${euros(l.prix)}`, garde ? t(", gardé") : "")) : h("span", {className: "doux"}, resColis ? t("aucun") : t("Calcul en cours…"))),
+        h("td", {className: "petit"}, places.length ? places.map(([v, l, garde]) => h("div", {}, v === r.nom ? h("strong", {}, memeLigne(l, x) ? t("ce colis") : t("ce colis, autre exemplaire")) : nomVendeur(v), ` ${l.etat} ${euros(l.prix)}`, garde ? t(", gardé") : "")) : h("span", {className: "doux"}, resColis ? t("aucun") : calculs.colis ? t("Calcul en cours…") : "–")),
         h("td", {className: "n"}, boutonsColis(x)));
     })))))) ;
   if (choisie) detailFiche(choisie); else $("#detail-vendeur").replaceChildren();
 }
 
 /* ---------- nouveautés et historique */
-let resNouv = null, joursN = +lire("nouveautes-jours", 0) || 0;
+let joursEnCours = null, resNouv = null, joursN = +lire("nouveautes-jours", 0) || 0;
 const jourMois = d => `${d.slice(8, 10)}/${d.slice(5, 7)}`, dateHeure = d => t`${jourMois(d)} à ${d.slice(11, 16)}`;
 async function montrerNouveautes() {
   if (!etat.modes.length) return;                              // page pas encore chargée : chargerEtat rappelle
-  if (!resNouv) return chercherNouveautes();
+  if (!resNouv) return joursEnCours === joursN ? undefined : chercherNouveautes();      // déjà en cours : on attend
   dessinerNouveautes();
 }
 async function chercherNouveautes() {
   oublierHier();
   const cle = cleCalcul(), jours = joursN;
-  calculs.nouveautes++; dessinerRelance(); $("#n-info").textContent = t("Calcul en cours…");
+  joursEnCours = jours; calculs.nouveautes++; dessinerRelance(); $("#n-info").textContent = t("Calcul en cours…");
   try {
     const [r, c] = await Promise.all([api("nouveautes", {...demandeColis(), jours}), api("corrections")]);
     if (jours !== joursN) return;                              // une autre période a été choisie entre-temps
     corrections = c.corrections; resNouv = r; cleResNouv = cle; $("#n-info").textContent = ""; dessinerNouveautes();
-  } finally { calculs.nouveautes--; if (jours === joursN && !resNouv) $("#n-info").textContent = ""; dessinerRelance(); }
+  } finally { calculs.nouveautes--; if (joursEnCours === jours) joursEnCours = null; if (jours === joursN && !resNouv) $("#n-info").textContent = ""; dessinerRelance(); }
 }
 const autrePrix = ([p, e, rev]) => `${e}${rev ? " Rev." : ""} ${p.toLocaleString(REGION, {minimumFractionDigits: 2})}`;
 const celluleN = (x, plus) => h("td", {}, lien(x.lien, x.carte), " ", x.etat ? h("span", {className: "puce"}, x.etat + (x.reverse ? " · Reverse" : "")) : "", x.verif !== undefined ? puceVerif(x.verif) : "",
@@ -2395,9 +2406,10 @@ $("#quitter").onclick = tenter(async () => {
 });
 
 (async () => {
-  aller(location.hash.slice(1) || "colis");
+  aller(location.hash.slice(1) || "colis", false);
   await tenter(chargerEtat)();
-  if (!etat.cartes.length && !location.hash.slice(1).match(/ventes|vendeurs|frais|reglages/)) aller("releve");
+  if (!etat.cartes.length && !location.hash.slice(1).match(/ventes|vendeurs|frais|reglages/)) aller("releve", false);
+  if (etat.cartes.some(c => c.releve)) tenter(chercherColis)();    // le seul calcul des colis qui part tout seul
   suivre();
 })();
 </script>
