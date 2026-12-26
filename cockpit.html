@@ -1663,7 +1663,8 @@ function dessinerMessages() {
       h("div", {className: "rang"}, conversation(m.vendeur), doute ? h("button", {onclick: tenter(() => noterDemande(m.cartes, true))}, t("Le message est bien parti")) : "",
         h("button", {title: t("Ses cartes reviennent dans « À envoyer »"), onclick: tenter(() => noterDemande(m.cartes, false))}, t("Écrire de nouveau"))));
   };
-  $("#zone-messages").replaceChildren(...(liste.length ? liste.map(ongletM === "envoyer" ? aEnvoyer : enAttente) : [h("div", {className: "bloc"}, ongletM === "envoyer" ? t("Aucune carte à demander. Clique sur une carte dans un colis ou chez un vendeur, puis sur « Marquer « à vérifier » » : son message apparaîtra ici.") : t("Aucune réponse attendue."))]),
+  const cocher = (cle, texte, oui) => h("button", {className: "lien", "data-foyer": cle, onclick: () => { aEcrireM().forEach(m => oui ? sansEnvoi.delete(m.vendeur) : sansEnvoi.add(m.vendeur)); enGardantFoyer(dessinerMessages); }}, texte);
+  $("#zone-messages").replaceChildren(ongletM === "envoyer" && prets ? h("div", {className: "rang petit"}, cocher("tout-m", t("Tout cocher"), true), cocher("rien-m", t("Tout décocher"), false)) : "", ...(liste.length ? liste.map(ongletM === "envoyer" ? aEnvoyer : enAttente) : [h("div", {className: "bloc"}, ongletM === "envoyer" ? t("Aucune carte à demander. Clique sur une carte dans un colis ou chez un vendeur, puis sur « Marquer « à vérifier » » : son message apparaîtra ici.") : t("Aucune réponse attendue."))]),
     manque ? h("p", {className: "doux petit"}, t`${pluriel(manque, t("carte"))} « à vérifier » absente${manque > 1 ? "s" : ""} de ton dernier relevé.`) : "");
   apercus();
 }
