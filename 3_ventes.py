@@ -19,7 +19,6 @@ import math
 import re
 import sys
 import time
-import webbrowser
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -250,45 +249,7 @@ def couper(tranche):
 
 # ---------------------------------------------------------------- passage d'une page à l'autre
 
-def visiter(pages, faire, automate, relais, pause, verbe="Le travail"):
-    """
-    Ouvre ces pages une à une et appelle faire(page, pause), avec pause=None si la page est illisible. En arrière-plan
-    quand c'est possible, sinon au premier plan. faire peut ajouter des pages à la liste, et peut être rappelée pour la même
-    page si la fenêtre s'est perdue en route.
-    """
-    faites = 0
-    if relais:
-        fond = scrap.Fond(automate, relais, pause)
-        automate.sys.eveille(True)
-        try:
-            if not fond.ouvrir():
-                print("La fenêtre du relevé ne s'est pas ouverte : je continue au premier plan.")
-            else:
-                while pages:
-                    try:
-                        ouverte = fond.aller(pages[0], faites < 2)
-                        if ouverte is False:
-                            print("Je continue au premier plan : ne touche ni au clavier ni à la souris.")
-                            break
-                        if faites == 1 and ouverte and len(pages) > 1 and not fond.rangee:
-                            fond.ranger()
-                            print(f"{verbe} se fait en arrière-plan : tu peux utiliser ton PC. Laisse la session Windows ouverte.")
-                            if automate.notifier:
-                                automate.notifier("Tu peux faire autre chose", f"{verbe} continue en arrière-plan. Je te préviens si j'ai besoin de toi.")
-                        faire(pages[0], fond.pause if ouverte else None)
-                    except scrap.Perdue:
-                        continue
-                    pages.pop(0)
-                    faites += 1
-        finally:
-            fond.fermer()
-            automate.sys.eveille(False)
-    while pages:
-        webbrowser.open_new_tab(pages[0].url)
-        lisible = scrap.attendre_fiche(automate, [pages[0]], pause)
-        faire(pages[0], pause if lisible else None)
-        automate.fermer_onglet()
-        pages.pop(0)
+visiter = scrap.visiter
 
 
 def lire_ici(automate, page, pause):

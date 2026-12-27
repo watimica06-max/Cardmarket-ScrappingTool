@@ -1177,6 +1177,11 @@
   "Messages : terminé": "Messages: done",
   "Messages : à regarder": "Messages: needs a look",
   "L'envoi des messages se fait en arrière-plan : tu peux utiliser ton PC. Laisse la session Windows ouverte.": "Messages are being sent in the background: you can use your PC. Keep the Windows session open.",
-  "L'envoi des messages continue en arrière-plan. Je te préviens si j'ai besoin de toi.": "Sending messages continues in the background. I will tell you if I need you."
+  "L'envoi des messages continue en arrière-plan. Je te préviens si j'ai besoin de toi.": "Sending messages continues in the background. I will tell you if I need you.",
+  "L'ajout au panier se fait en arrière-plan : tu peux utiliser ton PC. Laisse la session Windows ouverte.": "Cards are being added to the cart in the background: you can use your PC. Keep the Windows session open.",
+  "L'ajout au panier continue en arrière-plan. Je te préviens si j'ai besoin de toi.": "Adding to the cart continues in the background. I will tell you if I need you.",
+  "Panier rempli": "Cart filled",
+  "Panier incomplet": "Cart incomplete",
+  "Vérifie-le, puis valide la commande sur le site.": "Check it, then place the order on the site."
  }
 }

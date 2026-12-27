@@ -1021,7 +1021,7 @@ function boutonRemplir(lignes, classe = "fort") {
   return h("button", {className: classe, disabled: enCours || !reste.length, title: t("Les cartes déjà cochées sont ignorées. Rien n'est acheté : tu valides la commande toi-même sur le site"), onclick: tenter(async e => {
       e.target.disabled = true;
       try {
-        await api("remplir", {articles: reste});
+        await api("remplir", {articles: reste, fond: lancement.fond, delai: lancement.delai});
         lues = 0; $("#journal").textContent = ""; enCours = true; await suivre(); scrollTo(0, 0);
       } catch (erreur) { e.target.disabled = false; throw erreur; }
     })}, reste.length ? t`Ajouter ${pluriel(reste.length, t("carte"))} au panier` : lignes.length ? t("Tout est dans le panier") : t("Aucune carte cochée"));
@@ -1066,7 +1066,7 @@ async function suivre() {
     $("#voyant").className = "petit doux";
     $("#voyant").textContent = r.en_cours ? t`${{panier: t("Ajout au panier"), ventes: t("Lecture des ventes"), prix: t("Modification des prix"), messages: t("Envoi des messages")}[r.genre] || t("Relevé")} en cours${r.total ? ` : ${r.fait}/${r.total}` : ""}` : "";
     const fini = enCours && !r.en_cours;
-    $("#aide-releve").textContent = r.en_cours && !r.connexion && r.genre !== "panier" && lancement.fond ? t("Une notification te dit quand tu peux faire autre chose, et te rappelle s'il faut revenir.") : "";
+    $("#aide-releve").textContent = r.en_cours && !r.connexion && lancement.fond ? t("Une notification te dit quand tu peux faire autre chose, et te rappelle s'il faut revenir.") : "";
     if (fini && !r.reussi) $("#detail-journal").open = true;     // les lignes marquées d'un « ! » s'y trouvent
     enCours = r.en_cours;
     if (fini && r.genre === "panier") dire(r.reussi ? t("Toutes les cartes sont dans ton panier Cardmarket.") : t("Certaines cartes n'ont pas été ajoutées : regarde le journal."));

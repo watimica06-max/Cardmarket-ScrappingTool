@@ -184,12 +184,20 @@ class Releve:
             return reussi
         self.lancer("releve", travail)
 
-    def remplir(self, articles):
+    def remplir(self, articles, adresse, delai):
         def suivi(article, fait, message):
             self.ajouts.append({"cle": article.cle, "nom": article.nom, "vendeur": article.vendeur,
                                 "fait": fait, "voulu": article.quantite, "message": message})
-        self.lancer("panier", lambda automate: scrap.remplir_panier(
-            articles, automate, self.stop.is_set, self.connexion, suivi))
+
+        def travail(automate):
+            self.relais = scrap.Relais(adresse + "relais") if adresse else None
+            automate.delai = delai
+            reussi = scrap.remplir_panier(articles, automate, self.stop.is_set, self.connexion, suivi, self.relais)
+            if self.relais and not self.stop.is_set():
+                notifier("Panier rempli" if reussi else "Panier incomplet",
+                         "Vérifie-le, puis valide la commande sur le site." if reussi else "Regarde le journal dans le cockpit.")
+            return reussi
+        self.lancer("panier", travail)
 
     def vendre(self, genre, etapes, tout, changements, essai, adresse, delai):
         """genre : « ventes » (lectures) ou « prix » (modifications)."""
@@ -433,7 +441,11 @@ class Cockpit:
             articles.append(article)
         if not articles:
             raise Erreur("Aucune carte à ajouter.")
-        self.releve.remplir(articles)
+        try:
+            delai = min(600, max(10, int(corps.get("delai") or scrap.DELAI_ALERTE)))
+        except (TypeError, ValueError):
+            raise Erreur("Demande illisible.")
+        self.releve.remplir(articles, self.adresse if corps.get("fond", True) else "", delai)
         return self.releve.etat()
 
     def tableau_ventes(self):

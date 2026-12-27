@@ -1733,6 +1733,49 @@ def ouvrir_session(automate, connexion, pause):
     print("Session ouverte.")
 
 
+# ---------------------------------------------------------------- passage d'une page à l'autre
+
+def visiter(pages, faire, automate, relais, pause, verbe="Le travail"):
+    """
+    Ouvre ces pages une à une et appelle faire(page, pause), avec pause=None si la page est illisible. En arrière-plan
+    quand c'est possible, sinon au premier plan. faire peut ajouter des pages à la liste, et peut être rappelée pour la même
+    page si la fenêtre s'est perdue en route.
+    """
+    faites = 0
+    if relais:
+        fond = Fond(automate, relais, pause)
+        automate.sys.eveille(True)
+        try:
+            if not fond.ouvrir():
+                print("La fenêtre du relevé ne s'est pas ouverte : je continue au premier plan.")
+            else:
+                while pages:
+                    try:
+                        ouverte = fond.aller(pages[0], faites < 2)
+                        if ouverte is False:
+                            print("Je continue au premier plan : ne touche ni au clavier ni à la souris.")
+                            break
+                        if faites == 1 and ouverte and len(pages) > 1 and not fond.rangee:
+                            fond.ranger()
+                            print(f"{verbe} se fait en arrière-plan : tu peux utiliser ton PC. Laisse la session Windows ouverte.")
+                            if automate.notifier:
+                                automate.notifier("Tu peux faire autre chose", f"{verbe} continue en arrière-plan. Je te préviens si j'ai besoin de toi.")
+                        faire(pages[0], fond.pause if ouverte else None)
+                    except Perdue:
+                        continue
+                    pages.pop(0)
+                    faites += 1
+        finally:
+            fond.fermer()
+            automate.sys.eveille(False)
+    while pages:
+        webbrowser.open_new_tab(pages[0].url)
+        lisible = attendre_fiche(automate, [pages[0]], pause)
+        faire(pages[0], pause if lisible else None)
+        automate.fermer_onglet()
+        pages.pop(0)
+
+
 # ---------------------------------------------------------------- remplir le panier Cardmarket
 
 BOUTON_PANIER = "put in shopping cart"
@@ -1788,10 +1831,20 @@ def trouver_offre(jetons, a):
     return min(memes, key=lambda x: x[:2])[1:] if memes else None
 
 
-def remplir_panier(articles, automate, arret, connexion, suivi):
+@dataclass(eq=False)
+class Lot:
+    """La page d'une carte et ce qu'on y prend, chez un ou plusieurs vendeurs."""
+    nom: str
+    chemin: str
+    url: str
+    articles: list
+
+
+def remplir_panier(articles, automate, arret, connexion, suivi, relais=None):
     """
     Ajoute ces articles au panier Cardmarket, une page de carte à la fois. N'achète rien : la commande
     reste à valider sur le site. suivi(article, ajoutés, message) est appelée après chaque article.
+    relais : pour continuer en arrière-plan après les deux premières pages.
     Un clic n'est jamais refait sans savoir si le précédent a compté : mieux vaut un oubli qu'un doublon.
     Renvoie vrai si tout a été ajouté.
     """
@@ -1800,6 +1853,9 @@ def remplir_panier(articles, automate, arret, connexion, suivi):
             raise KeyboardInterrupt
         time.sleep(0.3)
 
+    attente = [pause]                          # celle de la page en cours : en arrière-plan, elle surveille aussi la fenêtre
+    faits, finis = Counter(), set()            # par article ; la même page peut revenir si la fenêtre s'est perdue en route
+
     def lire_fiche(a):
         """La page de cette carte, session ouverte ; attend sans limite de temps qu'elle soit devant."""
         while True:
@@ -1807,7 +1863,7 @@ def remplir_panier(articles, automate, arret, connexion, suivi):
             if fiche and a.chemin in unquote(fiche[0]) and not deconnecte(fiche[2]):
                 return fiche
             automate._signaler_absence()
-            pause()
+            attente[0]()
 
     def chercher(a):
         """Affiche plus d'offres jusqu'à trouver la ligne : (numéro, offre, fiche), ou None."""
@@ -1827,11 +1883,12 @@ def remplir_panier(articles, automate, arret, connexion, suivi):
                 return None
             if stable > 0.5 and tous and fiche[1] and not depasse and automate.sys.cliquer_plus(automate.page[0]):
                 clics, depuis = clics + 1, time.monotonic()
-            pause()
+            attente[0]()
 
     def ajouter(a):
         """(exemplaires ajoutés, message). Un clic ajoute un exemplaire."""
-        for fait in range(a.quantite):
+        while faits[id(a)] < a.quantite:
+            fait = faits[id(a)]
             trouvee = chercher(a)
             if not trouvee:
                 return fait, "offre introuvable : vendue, ou modifiée depuis le relevé"
@@ -1846,44 +1903,55 @@ def remplir_panier(articles, automate, arret, connexion, suivi):
             if clic is False:
                 return fait, "la page a changé au moment du clic : je n'ai pas cliqué"
             fin = time.monotonic() + CONFIRMATION
-            while montant_panier(lire_fiche(a)[2]) in (avant, None):
-                if time.monotonic() > fin:
-                    return fait, "ajout non confirmé par le site : vérifie ton panier avant de recommencer"
-                time.sleep(0.3)            # sans regarder l'arrêt : on veut savoir si ce clic a compté
+            doute = fait, "ajout non confirmé par le site : vérifie ton panier avant de recommencer"
+            try:
+                while montant_panier(lire_fiche(a)[2]) in (avant, None):
+                    if time.monotonic() > fin:
+                        return doute
+                    time.sleep(0.3)        # sans regarder l'arrêt : on veut savoir si ce clic a compté
+            except Perdue:                 # fenêtre fermée juste après le clic : il a pu compter, on ne le refait pas
+                return doute
+            faits[id(a)] += 1
         return a.quantite, ""
 
-    print("Mode automatique : ne touche ni au clavier ni à la souris pendant l'ajout.")
-    complets = doutes = traites = 0
+    compte = {"complets": 0, "doutes": 0}
+    lots = {}
+    for a in articles:                         # une carte prise chez deux vendeurs : une seule page
+        lots.setdefault(a.url, Lot(a.nom, a.chemin, lieux.adresse(a.url), [])).articles.append(a)
+    pages = list(lots.values())
+
+    def faire(lot, attendre):
+        if attendre:
+            attente[0] = attendre
+            time.sleep(PAGE_PRETE)
+        for a in lot.articles:
+            if id(a) in finis:
+                continue
+            pause()                            # l'arrêt demandé compte ici, jamais entre un clic et sa confirmation
+            print(f"[{len(finis) + 1}/{len(articles)}] {a.nom} chez {a.vendeur}")
+            fait, message = ajouter(a) if attendre else (faits[id(a)], "page illisible")
+            finis.add(id(a))
+            compte["complets"] += fait == a.quantite
+            compte["doutes"] = compte["doutes"] + 1 if "non confirmé" in message else 0
+            print(f"  {'Ajoutée' if fait == a.quantite else '! ' + message}"
+                  + (f" ({fait} sur {a.quantite})" if a.quantite > 1 else ""))
+            suivi(a, fait, message)
+        if compte["doutes"] >= ECHECS_MAX and len(pages) > 1:
+            print("Le site ne confirme plus les ajouts : j'arrête là.")
+            del pages[1:]
+
+    print("Reste devant l'écran pour les deux premières pages : la suite se fait en arrière-plan." if relais
+          else "Mode automatique : ne touche ni au clavier ni à la souris pendant l'ajout.")
     try:
         ouvrir_session(automate, connexion, pause)
-        pages = {}
-        for a in articles:                     # une carte prise chez deux vendeurs : une seule page
-            pages.setdefault(a.url, []).append(a)
-        for lot in pages.values():
-            pause()
-            webbrowser.open_new_tab(lieux.adresse(lot[0].url))
-            lisible = attendre_fiche(automate, lot[:1], pause)
-            time.sleep(PAGE_PRETE)
-            for a in lot:
-                traites += 1
-                print(f"[{traites}/{len(articles)}] {a.nom} chez {a.vendeur}")
-                fait, message = ajouter(a) if lisible else (0, "page illisible")
-                complets += fait == a.quantite
-                doutes = doutes + 1 if "non confirmé" in message else 0
-                print(f"  {'Ajoutée' if fait == a.quantite else '! ' + message}"
-                      + (f" ({fait} sur {a.quantite})" if a.quantite > 1 else ""))
-                suivi(a, fait, message)
-            automate.fermer_onglet()
-            if doutes >= ECHECS_MAX:
-                print("Le site ne confirme plus les ajouts : j'arrête là.")
-                break
+        visiter(pages, faire, automate, relais, pause, "L'ajout au panier")
     except KeyboardInterrupt:
         print("\nArrêté.")
     finally:
         automate.sys.fermer()
-    print(f"\n{complets} article(s) sur {len(articles)} dans ton panier Cardmarket. "
+    print(f"\n{compte['complets']} article(s) sur {len(articles)} dans ton panier Cardmarket. "
           "Vérifie-le et valide la commande toi-même sur le site.")
-    return complets == len(articles)
+    return compte["complets"] == len(articles)
 
 
 def scraper(source, tout, telechargements, attente=ATTENTE_CONNEXION, patience=PATIENCE, rythme=1.0,
