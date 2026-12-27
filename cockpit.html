@@ -1404,10 +1404,12 @@ function dessinerColis() {
   const lignesTous = tous.flatMap(c => c.lignes.map(x => [c, x])), choisi = lignesTous.find(([c, x]) => cleAchat(c, x) === colisChoisi) || lignesTous[0];
   const colis = c => {
     const k = coches.get(c), garde = estGarde(c), aChoisir = resteATrancher(c.nom, c.trancher || []);
+    const compter = l => l.reduce((s, x) => s + x.quantite, 0), prises = compter(k.lignes), toutes = compter(c.lignes);     // exemplaires, comme dans le panier du site
     return h("div", {className: "bloc table"},
       h("div", {className: "haut rang"},
         h("div", {}, h("h3", {}, nomVendeur(c.nom)),
           h("span", {className: "doux"}, `${c.ventes === "" ? t("ventes inconnues") : pluriel(+c.ventes, t("vente"))}${k.lignes.length ? `, ${ailleursPays(c.pays) ? k.envoi : k.envoi.charAt(0).toLowerCase() + k.envoi.slice(1)} ${euros(k.port)}` : ""}${ailleursPays(c.pays)}, `, surCardmarket(c.nom))),
+        h("strong", {}, prises === toutes ? pluriel(toutes, t("carte")) : t`${prises} sur ${pluriel(toutes, t("carte"))}`),
         c.nouveau ? h("span", {className: "puce attention"}, t("nouveau vendeur")) : "", garde ? h("span", {className: "puce"}, t("gardé")) : "",
         aTrancher.has(c.nom) ? h("button", {className: "lien", onclick: () => $("#conflits").scrollIntoView({block: "center"})}, t("à trancher")) : "",
         h("div", {className: "pousse n"}, h("div", {className: "total"}, k.lignes.length ? euros(k.prix + k.port) : "–"), h("div", {className: "doux"}, !k.lignes.length ? "" : k.gain > 0 ? t`${euros(k.gain)} de gain` : h("span", {className: "baisse"}, t("pas rentable ainsi")))),
