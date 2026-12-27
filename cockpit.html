@@ -1252,11 +1252,16 @@ function apresChangement() {
 /* La correction faite sur cette offre, même si le calcul ne la connaît pas encore. */
 const correctionDe = (vendeur, x) => corrections.find(k => k.vendeur === vendeur && chemin(k.lien) === chemin(x.lien) && k.langue === x.langue && !!k.reverse === !!x.reverse
   && Math.abs(k.prix - x.prix) < 0.005 && [x.etat, x.verif].includes(k.etat));
+/* La règle qui met cette offre de côté, en clair, ou "". */
+function motifCote(x) {
+  const s = sansAchat.get(chemin(x.lien));
+  return !s || s.quoi === "seuil" && x.prix <= s.prix + 1e-9 ? "" : {commandee: t("déjà achetée"), jamais: t("jamais"), jour: t("pas aujourd'hui")}[s.quoi] || t`au-dessus de ta limite de ${euros(s.prix)}`;
+}
+const dejaAchetee = x => sansAchat.get(chemin(x.lien))?.quoi === "commandee";
 /* Pourquoi cette offre ne sera plus proposée au prochain calcul, ou "". */
 function motifOffre(vendeur, x) {
-  const s = sansAchat.get(chemin(x.lien));
-  return reglages.exclus.some(v => v.toLowerCase() === vendeur.toLowerCase()) ? t("vendeur exclu") : s && (s.quoi !== "seuil" || x.prix > s.prix + 1e-9) ? t("mise de côté")
-    : correctionDe(vendeur, x)?.avis === "ecarter" ? t("écartée") : "";
+  return reglages.exclus.some(v => v.toLowerCase() === vendeur.toLowerCase()) ? t("vendeur exclu") : motifCote(x)
+    || (correctionDe(vendeur, x)?.avis === "ecarter" ? t("écartée") : "");
 }
 function motifSortie(c, x) {                                   // un colis gardé garde ses cartes, quoi qu'il arrive
   const g = gardes.find(g => g.vendeur === c.nom);
@@ -1499,7 +1504,7 @@ function boutonsColis(x) {
 /* Les cartes à trancher chez un vendeur : ni écartées, ni mises de côté, ni déjà dans ce colis ou dans un colis gardé. */
 function resteATrancher(nom, offres) {
   const prises = new Set([...colisDuVendeur(nom).lignes, ...gardes.flatMap(g => g.lignes)].map(l => chemin(l.lien)));
-  return offres.filter(x => { const c = sansAchat.get(chemin(x.lien)); return !prises.has(chemin(x.lien)) && correctionDe(nom, x)?.avis !== "ecarter" && !(c && (c.quoi !== "seuil" || x.prix > c.prix + 1e-9)); });
+  return offres.filter(x => !prises.has(chemin(x.lien)) && correctionDe(nom, x)?.avis !== "ecarter" && !motifCote(x));
 }
 const nbCartes = offres => new Set(offres.map(x => chemin(x.lien))).size;
 /* Pourquoi cet avis : ce que la même carte coûterait ailleurs. */
@@ -1527,21 +1532,23 @@ function dessinerFiche() {
   if (!r) return;
   $("#h-vendeur").textContent = r.nom;
   const ecartees = corrections.filter(c => c.vendeur === r.nom && c.avis === "ecarter").length, exclu = reglages.exclus.some(v => v.toLowerCase() === r.nom.toLowerCase());
-  const offres = r.offres.filter(x => correctionDe(r.nom, x)?.avis !== "ecarter"), k = colisDuVendeur(r.nom), somme = f => k.lignes.reduce((s, l) => s + f(l) * l.quantite, 0);
+  const k = colisDuVendeur(r.nom), visibles = r.offres.filter(x => correctionDe(r.nom, x)?.avis !== "ecarter");
+  const offres = visibles.filter(x => !dejaAchetee(x) || k.lignes.some(l => memeLigne(l, x))), achats = nbCartes(visibles.filter(x => !offres.includes(x))), somme = f => k.lignes.reduce((s, l) => s + f(l) * l.quantite, 0);
   const nb = somme(() => 1), prix = somme(l => l.prix), envoi = nb ? envoiPour(r, nb, prix) : null, bonnes = offres.filter(x => ["affaire", "complement"].includes(x.avis)).length, aTrancher = nbCartes(resteATrancher(r.nom, offres.filter(x => x.avis === "trancher")));
   const choisie = offres.find(x => cleFiche(x) === carteFiche) || offres[0];
   const infos = h("div", {className: "bloc"},
     h("div", {className: "rang"}, h("span", {className: "doux"}, `${r.ventes === "" ? t("ventes inconnues") : pluriel(+r.ventes, t("vente"))}${ailleursPays(r.pays)}, `, surCardmarket(r.nom)),
       r.nouveau ? h("span", {className: "puce attention"}, t("nouveau vendeur")) : "", exclu ? h("span", {className: "puce attention"}, t("vendeur exclu")) : "",
-      ecartees ? h("button", {className: "lien pousse", onclick: () => { $("#e-texte").value = r.nom; aller("ecartes"); }}, t`${pluriel(ecartees, t("offre"))} écartée${ecartees > 1 ? "s" : ""}`) : ""),
+      ecartees ? h("button", {className: "lien pousse", onclick: () => { $("#e-texte").value = r.nom; aller("ecartes"); }}, t`${pluriel(ecartees, t("offre"))} écartée${ecartees > 1 ? "s" : ""}`) : "",
+      achats ? h("button", {className: "lien" + (ecartees ? "" : " pousse"), title: t("Voir ou annuler dans « Écartés »"), onclick: () => { $("#e-texte").value = ""; aller("ecartes"); }}, t`${pluriel(achats, t("carte"))} déjà achetée${achats > 1 ? "s" : ""}, masquée${achats > 1 ? "s" : ""}`) : ""),
     h("p", {style: "margin:.6rem 0 0"}, nb ? [h("strong", {}, k.garde ? t`Colis gardé : ${pluriel(nb, t("carte"))}, ${euros(prix + (envoi ? envoi.cout : 0))}` : t`Colis proposé : ${pluriel(nb, t("carte"))}, ${euros(prix + (envoi ? envoi.cout : 0))}`), envoi ? t`, dont ${euros(envoi.cout)} de port. ` : ". ",
       h("button", {className: "lien", onclick: () => { vueK = k.garde ? "gardes" : "tous"; aller("colis"); }}, t("Voir mes colis"))] : t("Aucun colis chez ce vendeur pour l'instant. Ajoute une carte pour en créer un.")));
-  zone.replaceChildren(infos, !offres.length ? h("div", {className: "bloc"}, r.connu ? t("Aucune carte de tes listes chez ce vendeur.") : t("Ce vendeur n'est pas dans ton dernier relevé.")) : h("div", {className: "bloc table"},
+  zone.replaceChildren(infos, !offres.length ? h("div", {className: "bloc"}, achats ? t("Aucune autre carte de tes listes chez ce vendeur.") : r.connu ? t("Aucune carte de tes listes chez ce vendeur.") : t("Ce vendeur n'est pas dans ton dernier relevé.")) : h("div", {className: "bloc table"},
     h("div", {className: "haut"}, h("h2", {}, t`${pluriel(offres.length, t("offre"))} de tes listes`), h("p", {className: "doux"}, bonnes ? t`Dont ${bonnes} à un prix intéressant. La place compare les vendeurs à état égal, port compris.` : t("Aucune à un prix intéressant. La place compare les vendeurs à état égal, port compris."), bonnes ? " " + t("Un bon complément vaut le coup si tu commandes déjà chez ce vendeur.") : "", aTrancher ? " " + t`À trancher : ${pluriel(aTrancher, t("carte"))}, car il existe un exemplaire moins cher en moins bon état.` : "")),
     h("div", {className: "defile"}, h("table", {}, entete([t("Carte"), t("Autres offres (en jaune, celle-ci)"), t("Place"), t(">Prix"), t("Dans quel colis"), ""]), h("tbody", {}, offres.map(x => {
-      const places = placesDansColis(x), cote = sansAchat.get(chemin(x.lien)), [texte, classe] = AVIS_FICHE[x.avis];
+      const places = placesDansColis(x), cote = motifCote(x), [texte, classe] = AVIS_FICHE[x.avis];
       return h("tr", {className: x === choisie ? "choisi" : ""},
-        h("td", {className: "carte"}, boutonNom(x.carte, `${x.etat}${x.reverse ? " Reverse" : ""}, ${nomsListes(x.lien)}`, [puceVerif(x.verif), puceAVerifier(r.nom, x), cote && (cote.quoi !== "seuil" || x.prix > cote.prix + 1e-9) ? h("span", {className: "puce attention"}, t("mise de côté")) : "", x.commentaire ? h("span", {className: "puce", title: x.commentaire}, t("commentaire")) : ""], () => detailFiche(x))),
+        h("td", {className: "carte"}, boutonNom(x.carte, `${x.etat}${x.reverse ? " Reverse" : ""}, ${nomsListes(x.lien)}`, [puceVerif(x.verif), puceAVerifier(r.nom, x), cote ? h("span", {className: "puce attention"}, cote) : "", x.commentaire ? h("span", {className: "puce", title: x.commentaire}, t("commentaire")) : ""], () => detailFiche(x))),
         h("td", {}, frise(x.prix, x.ailleurs.map(a => [a[0], texteOffre(a)]))),
         h("td", {}, x.rang === null ? "–" : h("strong", {}, t`${x.rang} sur ${x.sur}`), h("div", {className: "petit " + classe}, texte)),
         h("td", {className: "n"}, h("div", {className: "fort-prix"}, euros(x.prix)), x.valeur === null ? "" : h("div", {className: "doux petit"}, t`vaut ${euros(x.valeur)}`)),
