@@ -56,6 +56,14 @@ CONFIRMATION = 15              # secondes laissées au site pour confirmer une m
 DOUTES_MAX = 2                 # modifications non confirmées d'affilée avant l'arrêt
 ETATS_SITE = {"MT": "Mint", "NM": "Near Mint", "EX": "Excellent", "GD": "Good", "LP": "Light Played", "PL": "Played", "PO": "Poor"}
 GRADEE = re.compile(r"\b(PCA|PSA|CGC|BGS|CCC|SGC|ACE|AFG|graded|grad[ée]e?s?)\b", re.I)
+# la version d'une carte, telle que les vendeurs l'écrivent en commentaire
+SANS_HOLO = re.compile(r"\b(?:non|not|no|pas|sans)[\s-]*holo\w*", re.I)
+SANS_AUTRE = re.compile(r"\b(?:non|not|no|pas|sans)[\s-]*(?:rev(?:erse)?s?|stamp\w*)\b", re.I)
+HOLO_BRUIT = re.compile(r"\d+\s*\+?\s*holo\w*|\bholo\w*\s+cards?\b|\bcartes?\s+holo\w*"                                       # « 200+ holo cards available »
+                        r"|\b(?:rayures?|rayée?s?|griffes?|scratch\w*|traces?)\s+(?:\w+\W+){0,3}holo\w*|\bholo\w*\s+(?:scratch|bleed|wear|ray)\w*", re.I)
+MOTS_VERSION = (("stamp", re.compile(r"\bstamp|\bflocon|\bsnowflake", re.I)), ("reverse", re.compile(r"\brev(?:erse)?s?\b", re.I)),
+                ("holo", re.compile(r"\bholo(?:s|graphi\w*)?\b", re.I)))
+MOTIFS = ("brade", "version", "carte", "compter")          # pourquoi l'offre d'un autre ne compte pas ; « compter » : elle compte malgré son commentaire
 
 DEPART = {
     "rang": 1,                 # place visée : 1 = le moins cher
@@ -73,6 +81,8 @@ DEPART = {
     "exclus": {},              # {clé de l'offre: nom}
     "planchers": {},           # {clé de l'offre: prix minimum}
     "ignores": [],             # vendeurs dont le prix ne compte pas
+    "versions": True,          # ne pas compter une offre dont le commentaire annonce une autre version que la mienne
+    "ecartees": {},            # {clé de l'offre d'un autre: {motif, prix, nom}}
 }
 
 
@@ -110,7 +120,7 @@ def enregistrer_reglages(recus):
                 raise ValueError("Réglage illisible.")
             v = min(bornes[k][1], max(bornes[k][0], v))
             r[k] = int(v) if k == "rang" else round(v, 2)
-        elif k in ("meilleurs", "gradees"):
+        elif k in ("meilleurs", "gradees", "versions"):
             r[k] = bool(v)
         elif k in ("etats", "langues", "extensions", "raretes", "ignores"):
             r[k] = [str(x)[:100] for x in v]
@@ -124,6 +134,9 @@ def enregistrer_reglages(recus):
             r[k] = {str(c)[:300]: str(n)[:200] for c, n in v.items()}
         elif k == "planchers":
             r[k] = {str(c)[:300]: round(max(PRIX_SITE, float(p)), 2) for c, p in v.items() if p and math.isfinite(float(p))}
+        elif k == "ecartees":
+            r[k] = {str(c)[:600]: {"motif": x["motif"], "prix": round(float(x["prix"]), 2), "nom": str(x["nom"])[:200]}
+                    for c, x in v.items() if x["motif"] in MOTIFS and math.isfinite(float(x["prix"]))}
     ecrire_json(REGLAGES, r)
     return r
 
@@ -359,13 +372,57 @@ def defauts(commentaire):
     return _optimiseur.defauts(commentaire)
 
 
-def comparables(o, offres, r, compte):
-    """Offres des autres pour la même carte, comparables à la mienne, tous états confondus, triées par prix."""
-    ignores, chez_moi = {v.lower() for v in r["ignores"]} | {compte.lower()}, lieux.lire()["pays"]
-    return sorted((x for x in offres if not x["moi"] and x["vendeur"].lower() not in ignores and x["reverse"] == o["reverse"]
-                   and x["langue"] in (o["langue"], "?") and x["etat"] in scrap.ETATS and not x["special"]
-                   and bool(GRADEE.search(x["commentaire"])) == o["gradee"]
-                   and (not r["pays"] or x["pays"] == chez_moi) and not defauts(x["commentaire"])), key=lambda x: x["prix"])
+def version(o):
+    """Ce que le commentaire dit de la version : {"holo"}, {"non holo"}, {"reverse"}, {"stamp"}, ou rien."""
+    texte = SANS_AUTRE.sub(" ", HOLO_BRUIT.sub(" ", o["commentaire"]))
+    sans, texte = SANS_HOLO.search(texte), SANS_HOLO.sub(" ", texte)
+    dits = {nom for nom, mots in MOTS_VERSION if mots.search(texte)}
+    return dits - {"holo"} if dits & {"stamp", "reverse"} else {"non holo"} if sans else dits
+
+
+def autre_version(o, x):
+    """
+    "oui" si l'offre x annonce une autre version que la mienne, "peut-être" si on ne peut pas trancher, sinon "".
+    La case Reverse du site mélange les Reverse classiques, les holo et les cartes « stamp » : seul le commentaire les distingue.
+    """
+    mienne, autre = version(o), version(x)
+    if o["extension"].startswith("EX "):       # dans les séries EX, la Reverse porte le logo de l'extension : c'est aussi la « stamp »
+        mienne, autre = ({"reverse"} if v & {"stamp", "reverse"} else v for v in (mienne, autre))
+    if not autre or mienne & autre:
+        return ""
+    holo = o["rarete"] == "Holo Rare"
+    if not o["reverse"]:
+        if autre & {"stamp", "reverse"}:       # case Reverse oubliée
+            return "oui"
+        return "oui" if mienne == {"non holo"} or autre == {"non holo"} and (mienne or holo) else ""
+    if mienne:
+        return "oui"
+    if autre == {"holo"}:                      # la case Reverse cochée pour une holo ordinaire, ou une vraie variante holo
+        return "oui" if holo else "peut-être"
+    return "oui" if autre == {"non holo"} and holo else ""
+
+
+def cle_offre(marche, x):
+    """Désigne l'offre d'un autre vendeur. Le commentaire en fait partie : s'il change, l'offre compte de nouveau."""
+    return "|".join([marche, x["vendeur"], x["etat"], "reverse" if x["reverse"] else "", x["commentaire"]])[:600]
+
+
+def trier(o, offres, r, compte):
+    """[(offre d'un autre, pourquoi elle ne compte pas ou "")] pour la même carte, tous états confondus, triées par prix."""
+    ignores, chez_moi, tri = {v.lower() for v in r["ignores"]} | {compte.lower()}, lieux.lire()["pays"], []
+    for x in offres:
+        if (x["moi"] or x["vendeur"].lower() in ignores or x["reverse"] != o["reverse"] or x["langue"] not in (o["langue"], "?")
+                or x["etat"] not in scrap.ETATS or x["special"] or bool(GRADEE.search(x["commentaire"])) != o["gradee"]
+                or r["pays"] and x["pays"] != chez_moi):
+            continue
+        choix = r["ecartees"].get(cle_offre(o["marche"], x), {})
+        motif = choix.get("motif", "")
+        if motif == "brade" and x["prix"] > choix["prix"] + 0.004:
+            motif = ""                         # il a remonté son prix : l'offre compte de nouveau
+        if not motif and r["versions"] and autre_version(o, x) == "oui":
+            motif = "commentaire"
+        tri.append((x, "" if motif == "compter" else motif or ("defaut" if defauts(x["commentaire"]) else "")))
+    return sorted(tri, key=lambda t: t[0]["prix"])
 
 
 def rivaux(o, comparees, r):
@@ -444,12 +501,17 @@ def conseiller(o, m, r, compte):
     if not m:
         return {"avis": "inconnu", "cible": None, "raisons": [], "place": None, "rivaux": []}
     cents = lambda x: round(x * 100)           # noqa: E731
-    comparees = comparables(o, m["offres"], r, compte)
+    triees = trier(o, m["offres"], r, compte)
+    comparees = [x for x, motif in triees if not motif]
     liste, raisons, doutes = rivaux(o, comparees, r), [], []
     mien = cents(o["prix"])
     resultat = {"place": 1 + sum(cents(x["prix"]) < mien for x in liste), "date": m["date"],
                 "rivaux": [[x["etat"], x["prix"], x["vendeur"], x["pays"]] for x in liste[:6]],
                 "dessous": [[x["etat"], x["prix"]] for x in comparees if scrap.ETATS.index(x["etat"]) > scrap.ETATS.index(o["etat"])][:3]}
+    rang = scrap.ETATS.index(o["etat"])
+    resultat["autres"] = [{"cle": cle_offre(o["marche"], x), "motif": motif, "choisi": cle_offre(o["marche"], x) in r["ecartees"],
+                           **{k: x[k] for k in ("etat", "prix", "vendeur", "pays", "commentaire")}}
+                          for x, motif in triees if scrap.ETATS.index(x["etat"]) <= rang and (r["meilleurs"] or x["etat"] == o["etat"])][:15]
     if not liste:
         return {**resultat, "avis": "seul", "cible": None, "raisons": ["personne d'autre dans cet état ou mieux"]}
     def viser(parmi):
@@ -457,10 +519,15 @@ def conseiller(o, m, r, compte):
         x = parmi[min(r["rang"], len(parmi)) - 1]
         return x, cents(x["prix"]) - cents(r["ecart"])
     isole = lambda a, b: r["isole"] and b["prix"] - a["prix"] >= ECART_ISOLE and a["prix"] < (1 - r["isole"] / 100) * b["prix"]  # noqa: E731
+    def decroche(l):
+        """Le premier prix est très en dessous du suivant, ou nettement sous lui et très en dessous du prix habituel (le milieu des trois suivants)."""
+        a, b = l[0], l[1]
+        return isole(a, b) or (len(l) >= 4 and b["prix"] - a["prix"] >= ECART_ISOLE and a["prix"] < (1 - r["isole"] / 200) * b["prix"] and isole(a, l[2]))
     utiles = list(liste)
     vise, cible = viser(utiles)
     # un prix seul très en dessous des autres sera vite vendu : descendre à son niveau ferait perdre de l'argent
-    while cible < mien and len(utiles) >= 3 and len(liste) - len(utiles) < 2 and utiles[0]["stock"] < 3 and isole(*utiles[:2]):
+    while cible < mien and len(utiles) >= 3 and len(liste) - len(utiles) < 2 and utiles[0]["stock"] < 3 and decroche(utiles) and cle_offre(o["marche"], utiles[0]) not in r["ecartees"]:
+        next(a for a in resultat["autres"] + [{}] if not a or a["cle"] == cle_offre(o["marche"], utiles[0]) and a["prix"] == utiles[0]["prix"])["motif"] = "isole"
         raisons.append(f"prix isolé ignoré : {utiles[0]['etat']} à {utiles[0]['prix']:.2f} €")
         utiles.pop(0)
         vise, cible = viser(utiles)
@@ -468,12 +535,14 @@ def conseiller(o, m, r, compte):
             return {**resultat, "avis": "ok", "cible": None, "raisons": raisons}
     if cible < mien and len(utiles) == 2 and isole(*utiles):
         doutes.append("le moins cher est très en dessous du suivant")
+    if r["versions"] and autre_version(o, vise) == "peut-être" and not r["ecartees"].get(cle_offre(o["marche"], vise)):
+        doutes.append("le concurrent visé annonce une holo : peut-être une autre version")
     if vise["etat"] != o["etat"]:
         raisons.append(f"une {vise['etat']} est à {vise['prix']:.2f} €")
     planchers = [cents(r["plancher"]), cents(r["planchers"].get(o["cle"], 0)), cents(PRIX_IMAGE) if o["scan"] else 0]
     if cible < max(planchers):
         cible = max(planchers)
-        raisons.append("prix plancher" if cible != cents(PRIX_IMAGE) or not o["scan"] else "1 € minimum avec une photo")
+        raisons.append(f"ton prix minimum : {cible / 100:.2f} €" if cible == planchers[1] else "prix plancher" if cible != cents(PRIX_IMAGE) or not o["scan"] else "1 € minimum avec une photo")
     ecart = cible - mien
     if abs(ecart) < max(1, cents(r["seuil"])) or r["sens"] == ("hausse" if ecart < 0 else "baisse"):
         return {**resultat, "avis": "ok", "cible": None, "raisons": raisons}
@@ -488,6 +557,8 @@ def conseiller(o, m, r, compte):
     dessous = resultat["dessous"]
     if ecart < 0 and dessous and cents(dessous[0][1]) - cible >= max(cents(ECART_ISOLE), cents(r["seuil"])):
         doutes.append(f"une {dessous[0][0]} se vend plus cher ({dessous[0][1]:.2f} €)")
+    if ecart < 0 and "stamp" in version(o) and not version(vise) and not o["extension"].startswith("EX ") and not r["ecartees"].get(cle_offre(o["marche"], vise)):
+        doutes.append("le concurrent visé ne dit pas si sa carte est une stamp")
     if not m["complet"] and len(liste) < r["rang"] + 2:
         doutes.append("marché lu en partie")
     if not est_frais({0: m}, 0, VIEUX_H):

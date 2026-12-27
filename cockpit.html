@@ -129,6 +129,8 @@ summary{cursor:pointer;min-height:28px}
 tr.planb td{border-top-style:dashed}tr.planb td.carte{padding-left:1.2rem}
 select.corriger{max-width:9.5rem;padding:.2rem .5rem;min-height:36px;border-color:var(--bord)}.actions select.corriger{max-width:none;min-height:44px;padding:.4rem .8rem;font-weight:600}
 .mot{font-style:italic;overflow-wrap:anywhere}
+td.face{border-top:0;padding-top:0}[data-foyer^=face]{text-align:left}td.face ul{list-style:none;margin:.4rem 0 0;padding:0}td.face li{display:grid;grid-template-columns:6.5rem minmax(0,15rem) auto;justify-content:start;gap:.8rem;align-items:center;padding:.4rem 0;border-top:1px solid var(--trait)}td.face li.hors>:not(:last-child){opacity:.55}
+@media(max-width:700px){td.face li{grid-template-columns:6.5rem minmax(0,1fr)}td.face li>:last-child{grid-column:1/-1}}
 .colis{border-top:1px solid var(--trait);padding:.6rem 0}.colis ul{list-style:none;margin:.3rem 0 0;padding:0}
 .colis li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:.5rem;align-items:center;padding:.2rem 0}
 .colis li.fait a{opacity:.55}
@@ -388,6 +390,7 @@ select.corriger{max-width:9.5rem;padding:.2rem .5rem;min-height:36px;border-colo
       <label>Concurrents <select id="s-pays"><option value="">de tous les pays</option><option value="France">de mon pays seulement</option></select></label>
       <label title="Un exemplaire bradé sera vite vendu : inutile de descendre à son niveau. 0 pour toujours suivre le moins cher">Ignorer un prix isolé (% sous le suivant) <input type="number" id="s-isole" min="0" max="95" step="5"></label>
       <label class="case" title="Une NM à 2 € empêche de vendre une LP à 2,50 €"><input type="checkbox" id="s-meilleurs"> Compter aussi les meilleurs états</label>
+      <label class="case" title="Une « non holo » face à ta holo, une « Reverse » face à ta stamp, une case Reverse cochée par erreur… Tu peux toujours recompter une offre à la main"><input type="checkbox" id="s-versions"> Écarter les autres versions d'après le commentaire</label>
     </div>
     <h2 style="margin:1.4rem 0 .8rem">Garde-fous</h2>
     <div class="champs">
@@ -2320,6 +2323,9 @@ $("#a-texte").oninput = () => { combien = 50; dessinerAffaires(); };
 
 /* ---------- mes ventes */
 let ventes = null, ongletS = "proposes", triS = "ecart", texteS = "", combienS = 100;
+let ouvertS = null;                                // la carte dont les offres sont dépliées
+/* Pourquoi l'offre d'un autre vendeur ne compte pas dans le prix conseillé. Les trois premières raisons sont les tiennes. */
+const MOTIFS_S = {brade: t("prix bradé, hors marché"), version: t("autre version"), carte: t("mauvaise carte"), commentaire: t("autre version d'après son commentaire"), defaut: t("défaut annoncé"), isole: t("prix isolé"), compter: t("comptée quand même")};
 let choixS = new Map();                            // n° d'offre -> {coche, prix} : ce que tu as changé à la main
 const NOMBRES_S = ["prix_min", "prix_max", "rang", "ecart", "isole", "seuil", "plancher", "baisse_max", "hausse_max"];
 const LISTES_S = {extensions: [t("Extension"), t("toutes"), "extension"], etats: [t("État"), t("tous"), "etat"], langues: [t("Langue"), t("toutes"), "langue"], raretes: [t("Rareté"), t("toutes"), "rarete"]};
@@ -2335,7 +2341,7 @@ function remplirS() {
   const r = ventes.reglages;
   for (const k of NOMBRES_S) if (document.activeElement !== $("#s-" + k)) $("#s-" + k).value = r[k] || (k.startsWith("prix_") ? "" : 0);
   for (const k of ["pays", "sens", "reverses"]) $("#s-" + k).value = r[k];
-  for (const k of ["meilleurs", "gradees"]) $("#s-" + k).checked = r[k];
+  for (const k of ["meilleurs", "gradees", "versions"]) $("#s-" + k).checked = r[k];
   for (const [k, [nom, tous, champ]] of Object.entries(LISTES_S)) {
     const compte = new Map(); for (const o of ventes.offres) if (o[champ]) compte.set(o[champ], (compte.get(o[champ]) || 0) + 1);
     const cles = k === "etats" ? ETATS_CARTE.filter(e => compte.has(e)) : [...compte.keys()].sort((a, b) => a.localeCompare(b));
@@ -2345,14 +2351,15 @@ function remplirS() {
     $(`#s-${k} div`).replaceChildren(choisis.length ? h("button", {type: "button", className: "lien", onclick: () => reglerVentes({[k]: []})}, t("Tout remettre")) : "",
       ...cles.map(c => h("label", {}, h("input", {type: "checkbox", checked: choisis.includes(c), onchange: e => reglerVentes({[k]: e.target.checked ? [...choisis, c] : choisis.filter(x => x !== c)})}), ` ${t(c)} `, h("span", {className: "doux petit"}, String(compte.get(c))))));
   }
-  const exclus = Object.entries(r.exclus);
-  $("#s-exclus").replaceChildren(exclus.length ? h("details", {}, h("summary", {}, t`Cartes exclues à la main (${exclus.length})`), h("div", {className: "rang", style: "margin-top:.4rem"},
+  const exclus = Object.entries(r.exclus), jugees = Object.entries(r.ecartees);
+  $("#s-exclus").replaceChildren(jugees.length ? h("details", {}, h("summary", {}, t`Offres d'autres vendeurs jugées à la main (${jugees.length})`), h("div", {className: "rang", style: "margin-top:.4rem"},
+    jugees.map(([cle, x]) => h("button", {type: "button", title: t("Annuler ce choix"), onclick: () => jugerOffre(cle)}, `${x.nom} : ${MOTIFS_S[x.motif]} ✕`)))) : "", exclus.length ? h("details", {}, h("summary", {}, t`Cartes exclues à la main (${exclus.length})`), h("div", {className: "rang", style: "margin-top:.4rem"},
     exclus.map(([cle, nom]) => h("button", {type: "button", title: t("Aligner de nouveau cette carte"), onclick: () => { const e = {...r.exclus}; delete e[cle]; reglerVentes({exclus: e}); }}, nom + " ✕")))) : "");
 }
 for (const k of NOMBRES_S) $("#s-" + k).onchange = e => reglerVentes({[k]: parseFloat(e.target.value) || 0});
 for (const k of ["pays", "sens", "reverses"]) $("#s-" + k).onchange = e => reglerVentes({[k]: e.target.value});
-for (const k of ["meilleurs", "gradees"]) $("#s-" + k).onchange = e => reglerVentes({[k]: e.target.checked});
-$("#s-depart").onclick = () => { const {exclus, planchers, ...d} = ventes.depart; reglerVentes(d); };
+for (const k of ["meilleurs", "gradees", "versions"]) $("#s-" + k).onchange = e => reglerVentes({[k]: e.target.checked});
+$("#s-depart").onclick = () => { const {exclus, planchers, ecartees, ...d} = ventes.depart; reglerVentes(d); };
 const prixS = o => choixS.get(o.n)?.prix ?? o.cible;
 const cocheeS = o => o.cible !== null || choixS.get(o.n)?.prix ? choixS.get(o.n)?.coche ?? ["baisser", "monter"].includes(o.avis) : false;
 const retenuesS = () => ventes.offres.filter(o => cocheeS(o) && prixS(o) && Math.abs(prixS(o) - o.prix) > 0.004);
@@ -2413,21 +2420,40 @@ function dessinerVentes() {
   $("#zone-ventes").replaceChildren(h("div", {className: "rang petit", style: "padding:0 1.25rem .3rem"}, h("button", {className: "lien", onclick: () => { affichees().forEach(o => prixS(o) && choisirS(o, {coche: true})); dessinerVentes(); }}, t("Tout cocher")),
       h("button", {className: "lien", onclick: () => { affichees().forEach(o => choisirS(o, {coche: false})); dessinerVentes(); }}, t("Tout décocher"))),
     liste.length ? h("div", {className: "defile"}, h("table", {}, entete(["", t("Carte"), t("Ma place sur le marché"), t(">Mon prix"), t(">Nouveau prix"), t("Pourquoi"), ""]),
-    h("tbody", {}, liste.slice(0, combienS).map(o => {
+    h("tbody", {}, liste.slice(0, combienS).flatMap(o => {
       const prix = prixS(o), ecart = prix ? prix - o.prix : 0, bouge = Math.abs(ecart) > 0.004;
-      return h("tr", {}, h("td", {className: "coche"}, h("input", {type: "checkbox", checked: cocheeS(o), disabled: !prix, "aria-label": t`Modifier ${o.nom}`, onchange: e => { choisirS(o, {coche: e.target.checked}); dessinerActionsS(); }})),
+      const ecartees = (o.autres || []).filter(x => x.motif).length;
+      return [h("tr", {}, h("td", {className: "coche"}, h("input", {type: "checkbox", checked: cocheeS(o), disabled: !prix, "aria-label": t`Modifier ${o.nom}`, onchange: e => { choisirS(o, {coche: e.target.checked}); dessinerActionsS(); }})),
         h("td", {className: "carte"}, h("strong", {}, lien(o.lien, o.nom)), o.quantite > 1 ? ` × ${o.quantite}` : "", h("div", {className: "doux petit"}, `${o.etat}${o.reverse ? " Reverse" : ""}, ${t(o.langue)}, ${o.extension}`), o.gradee ? h("span", {className: "puce"}, t("gradée")) : ""),
-        h("td", {}, autres(o, prix)),
+        h("td", {}, autres(o, prix), o.autres?.length ? h("button", {className: "lien petit", "data-foyer": "face" + o.n, "aria-expanded": String(ouvertS === o.n), onclick: () => { ouvertS = ouvertS === o.n ? null : o.n; enGardantFoyer(dessinerVentes); }},
+          (ouvertS === o.n ? t("Masquer les offres") : t`Voir ou écarter des offres (${o.autres.length})`) + (ecartees ? t`, ${ecartees} écartée${ecartees > 1 ? "s" : ""}` : "")) : ""),
         h("td", {className: "n doux"}, euros(o.prix), o.place ? h("div", {className: "petit"}, t`${LANGUE === "en" ? rangTexte(o.place) : o.place + (o.place > 1 ? "e" : "re")} place`) : ""),
         h("td", {className: "n"}, h("input", {type: "number", min: o.scan ? 1 : 0.02, step: 0.01, value: prix ? prix.toFixed(2) : "", placeholder: "–", "data-foyer": "vente" + o.n, "aria-label": t`Nouveau prix de ${o.nom}`, onchange: e => {
           const p = parseFloat(e.target.value); choixS.set(o.n, p > 0 ? {prix: Math.round(p * 100) / 100, coche: true} : {coche: false}); enGardantFoyer(dessinerVentes); }})),
         h("td", {className: "raison" + (bouge ? "" : " vide")}, h("strong", {className: !bouge ? "" : ecart < 0 ? "baisse" : "hausse"}, bouge ? t`${ecart < 0 ? t("Baisser") : t("Monter")} de ${euros(Math.abs(ecart))} (${Math.round(Math.abs(ecart) / o.prix * 100)} %)` : AVIS_S[o.avis][0]),
           o.avis === "verifier" && bouge ? h("span", {className: "puce attention", style: "margin-left:.4rem"}, t("à vérifier")) : "", h("div", {className: "doux petit"}, o.raisons.join(" ; "))),
-        h("td", {}, menuVente(o)));
+        h("td", {}, menuVente(o))), ouvertS === o.n && o.autres?.length ? offresFace(o) : ""];
     }))), liste.length > combienS ? h("button", {style: "margin:.75rem 1.25rem", onclick: () => { combienS += 100; dessinerVentes(); }}, t`Afficher la suite (${liste.length - combienS})`) : "") : h("p", {className: "doux", style: "padding:.5rem 1.25rem 1.25rem"}, t("Aucune carte ici.")));
   $("#s-journal").replaceChildren(ventes.journal.length ? h("details", {className: "bloc"}, h("summary", {}, t("Dernières modifications")), h("div", {className: "defile"}, h("table", {}, h("tbody", {}, ventes.journal.map(j => h("tr", {},
     h("td", {className: "petit"}, jour(j["Date"])), h("td", {}, `${j["Carte"]} ${j["Etat"]}${j["Reverse"] === "oui" ? " Reverse" : ""}`), h("td", {className: "n"}, `${j["Ancien prix"]} → ${j["Nouveau prix"]} €`),
     h("td", {className: "petit" + (j["Résultat"] === "modifié" ? "" : " erreur")}, tS(j["Résultat"])))))))) : "");
+}
+/* Juge l'offre d'un autre vendeur : motif, ou rien pour annuler. */
+async function jugerOffre(cle, choix) {
+  const e = {...ventes.reglages.ecartees}; choix ? e[cle] = choix : delete e[cle];
+  await reglerVentes({ecartees: e});
+}
+/* Les offres face à la mienne, avec leur commentaire : de quoi voir laquelle fausse le prix, et l'écarter. */
+function offresFace(o) {
+  const juger = (x, motif) => { choixS.delete(o.n); return jugerOffre(x.cle, motif && {motif, prix: x.prix, nom: `${o.nom}, ${x.etat} ${euros(x.prix)}, ${x.vendeur}`}); };
+  return h("tr", {}, h("td", {colSpan: 7, className: "face"}, h("p", {className: "doux petit"}, t("Une offre écartée ne compte plus dans le prix conseillé. « Prix bradé » cesse si le vendeur remonte son prix.")),
+    h("ul", {}, o.autres.map(x => h("li", {className: x.motif ? "hors" : ""}, h("strong", {}, `${x.etat} ${euros(x.prix)}`),
+      h("div", {}, `${x.vendeur}${ailleursPays(x.pays)}`, x.commentaire ? h("div", {className: "petit doux mot"}, x.commentaire) : ""),
+      h("div", {className: "rang"}, x.motif || x.choisi ? h("span", {className: "puce" + (x.motif ? " attention" : "")}, MOTIFS_S[x.motif || "compter"]) : "",
+        x.choisi ? h("button", {className: "lien", "aria-label": t`Annuler pour ${x.vendeur}`, onclick: () => juger(x)}, t("Annuler"))
+          : x.motif ? h("button", {className: "lien", "aria-label": t`Compter l'offre de ${x.vendeur}`, onclick: () => juger(x, "compter")}, t("Compter quand même"))
+          : h("select", {className: "petit corriger", "aria-label": t`Ne pas compter l'offre de ${x.vendeur}`, onchange: e => juger(x, e.target.value)},
+            [["", t("Ne pas compter…")], ["brade", t("Prix bradé, hors marché")], ["version", t("Autre version : holo, Reverse, stamp")], ["carte", t("Mauvaise carte, erreur d'annonce")]].map(([v, t]) => h("option", {value: v}, t)))))))));
 }
 /* Exclure la carte des alignements, ou lui donner un prix minimum à elle. */
 function menuVente(o) {
@@ -2436,12 +2462,14 @@ function menuVente(o) {
     const quoi = e.target.value; e.target.value = "";
     if (quoi === "exclure") { choixS.delete(o.n); await reglerVentes({exclus: {...r.exclus, [o.cle]: `${o.nom} ${o.etat}${o.reverse ? " Reverse" : ""}`}}); }
     if (quoi === "inclure") { const x = {...r.exclus}; delete x[o.cle]; await reglerVentes({exclus: x}); }
-    if (quoi === "plancher" || quoi === "sans") {
-      const saisi = quoi === "sans" ? "0" : prompt(t`Ne jamais descendre ${o.nom} sous combien d'euros ?`, String(o.plancher || o.prix).replace(".", ","));
+    if (["garder", "plancher", "sans"].includes(quoi)) {
+      const saisi = quoi === "sans" ? "0" : quoi === "garder" ? String(o.prix) : prompt(t`Ne jamais descendre ${o.nom} sous combien d'euros ?`, String(o.plancher || o.prix).replace(".", ","));
       if (saisi === null) return;
+      choixS.delete(o.n);
       const p = {...r.planchers}, v = parseFloat(saisi.replace(",", ".")); v > 0 ? p[o.cle] = v : delete p[o.cle];
       await reglerVentes({planchers: p});
-    }}}, [["", o.plancher ? t`Min. ${euros(o.plancher)}` : t("Options…")], exclue ? ["inclure", t("Aligner de nouveau")] : ["exclure", t("Ne jamais aligner")], ["plancher", t("Prix minimum…")], ...(o.plancher ? [["sans", t("Retirer le minimum")]] : [])].map(([v, t]) => h("option", {value: v}, t)));
+    }}}, [["", o.plancher ? t`Min. ${euros(o.plancher)}` : t("Options…")], ...(o.plancher === o.prix ? [] : [["garder", t`Pas moins de ${euros(o.prix)}, mon prix`]]), ["plancher", t("Pas moins de…")], ...(o.plancher ? [["sans", t("Retirer le minimum")]] : []),
+      exclue ? ["inclure", t("Aligner de nouveau")] : ["exclure", t("Ne plus aligner cette carte")]].map(([v, t]) => h("option", {value: v}, t)));
 }
 $("#s-tri").onchange = e => { triS = e.target.value; dessinerVentes(); };
 $("#s-texte").oninput = e => { texteS = e.target.value.trim().toLowerCase(); combienS = 100; dessinerVentes(); };

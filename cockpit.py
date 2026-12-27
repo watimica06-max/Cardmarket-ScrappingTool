@@ -458,7 +458,7 @@ class Cockpit:
         with self.ecriture:
             try:
                 ventes.enregistrer_reglages(corps)
-            except (TypeError, ValueError, AttributeError):
+            except (KeyError, TypeError, ValueError, AttributeError):
                 raise Erreur("Réglage illisible.")
         return self.tableau_ventes()
 
