@@ -68,6 +68,7 @@ HOLO_BRUIT = re.compile(r"\d+\s*\+?\s*holo\w*|\bholo\w*\s+cards?\b|\bcartes?\s+h
                         r"|\b(?:rayures?|rayée?s?|griffes?|scratch\w*|traces?)\s+(?:\w+\W+){0,3}holo\w*|\bholo\w*\s+(?:scratch|bleed|wear|ray)\w*", re.I)
 MOTS_VERSION = (("stamp", re.compile(r"\bstamp|\bflocon|\bsnowflake", re.I)), ("reverse", re.compile(r"\brev(?:erse)?s?\b|\br[\s.-]?holo", re.I)),
                 ("holo", re.compile(r"\bholo(?:s|graphi\w*)?\b", re.I)))
+EFFETS = ("normale", "holo", "stamp", "reverse")          # ce que peut être une offre cochée Reverse ; « reverse » = miroir
 HOLOS = ("Holo Rare", "Ultra Rare", "Secret Rare")         # raretés dont la carte de base est déjà holo
 MOTIFS = ("brade", "version", "carte", "compter")          # pourquoi l'offre d'un autre ne compte pas ; « compter » : elle compte malgré son commentaire
 
@@ -90,7 +91,7 @@ DEPART = {
     "ignores": [],             # vendeurs dont le prix ne compte pas
     "versions": True,          # ne pas compter une offre dont le commentaire annonce une autre version que la mienne
     "ecartees": {},            # {clé de l'offre d'un autre: {motif, prix, nom}}
-    "natures": {},             # {clé de l'offre d'un autre: {version, nom}} : « holo » ou « reverse », vérifié par moi
+    "effets": {},              # {clé d'une offre cochée Reverse: {effet, nom}} : ce qu'elle est vraiment, tranché par moi
 }
 
 
@@ -145,8 +146,8 @@ def enregistrer_reglages(recus):
         elif k == "ecartees":
             r[k] = {str(c)[:600]: {"motif": x["motif"], "prix": round(float(x["prix"]), 2), "nom": str(x["nom"])[:200]}
                     for c, x in v.items() if x["motif"] in MOTIFS and math.isfinite(float(x["prix"]))}
-        elif k == "natures":
-            r[k] = {str(c)[:600]: {"version": x["version"], "nom": str(x["nom"])[:200]} for c, x in v.items() if x["version"] in ("holo", "reverse")}
+        elif k == "effets":
+            r[k] = {str(c)[:600]: {"effet": x["effet"], "nom": str(x["nom"])[:200]} for c, x in v.items() if x["effet"] in EFFETS}
     ecrire_json(REGLAGES, r)
     return r
 
@@ -418,21 +419,38 @@ def autre_version(o, x):
     return "oui" if autre == {"non holo"} and holo else ""
 
 
-def nature(x):
+def litige(offres):
+    """Un commentaire parle de « holo », « stamp » ou « flocon » et des offres sont cochées Reverse : la case ne suffit plus à dire ce qu'elles sont."""
+    return any(x["reverse"] for x in offres) and any(version(x) & {"holo", "non holo", "stamp"} for x in offres if not x["moi"])
+
+
+def base_holo(o, offres):
+    """La carte normale est-elle holo ? D'après sa rareté, sauf si plusieurs vendeurs écrivent « non holo » (Blaziken EM 1 : non holo, holo et stamp)."""
+    return o["rarete"] in HOLOS and sum(version(x) == {"non holo"} for x in offres if not x["moi"] and not x["reverse"]) < 2
+
+
+def effet(o, x, offres):
     """
-    Pour une carte holo de base, la Reverse est une autre carte (holo + stamp dans les séries EX), et la case du site est souvent mal cochée.
-    Renvoie ("holo" ou "reverse", vrai si c'est à confirmer) : seuls une case et un commentaire qui disent la même chose suffisent.
+    Ce qu'est l'offre x de ma carte o : (un des EFFETS, vrai si c'est à trancher). Non cochée Reverse, c'est la carte normale.
+    Cochée, c'est ce que dit le commentaire ; sans précision, la Reverse de sa série : stamp en série EX, sinon miroir.
     """
+    if not x["reverse"]:
+        return "normale", False
     dits = version(x)
-    if dits & {"stamp", "reverse"}:
-        return "reverse", not x["reverse"]
-    return ("holo", x["reverse"]) if dits == {"holo"} else ("reverse" if x["reverse"] else "holo", True)
+    if dits == {"holo"}:
+        return "normale" if base_holo(o, offres) else "holo", True
+    sienne = "stamp" if o["extension"].startswith("EX ") or "stamp" in dits else "reverse"
+    return sienne, not dits & {"stamp", "reverse"}
 
 
-def melange(o, m):
-    """Une offre de cette holo de base parle de « holo », « stamp » ou « flocon » : les vendeurs mélangent deux versions, toutes les offres sont à vérifier."""
-    return (o["rarete"] in HOLOS and any(x["reverse"] or "stamp" in version(x) for x in m["offres"])
-            and any(version(x) & {"holo", "stamp"} for x in m["offres"] if not x["moi"]))
+def cle_mienne(o):
+    return "moi|" + o["cle"]
+
+
+def mon_effet(o, offres, r):
+    """(ce qu'est ma carte, vrai si c'est à trancher)"""
+    choisi = r["effets"].get(cle_mienne(o)) if o["reverse"] else None
+    return (choisi["effet"], False) if choisi else effet(o, o, offres)
 
 
 def cle_offre(marche, x):
@@ -443,13 +461,15 @@ def cle_offre(marche, x):
 def trier(o, offres, r, compte):
     """
     [(offre d'un autre, pourquoi elle ne compte pas ou "")] pour la même carte, tous états confondus, triées par prix.
-    Pour une holo de base, les offres de l'autre case y sont aussi si leur version est à confirmer (motif « case ») ou confirmée.
+    Carte en litige : les offres cochées Reverse y sont aussi si ce qu'elles sont est à trancher (motif « case ») ou tranché.
     """
     ignores, chez_moi, tri = {v.lower() for v in r["ignores"]} | {compte.lower()}, r["pays"] and lieux.lire()["pays"], []
-    holo, mienne = r["versions"] and o["rarete"] in HOLOS, "reverse" if o["reverse"] else "holo"
+    dispute = r["versions"] and litige(offres)
+    mienne = mon_effet(o, offres, r)[0] if dispute else ""
+    comme = {**o, "reverse": o["reverse"] and mienne != "normale"}
     for x in offres:
         meme_case = x["reverse"] == o["reverse"]
-        if (x["moi"] or x["vendeur"].lower() in ignores or not (meme_case or holo) or x["langue"] not in (o["langue"], "?")
+        if (x["moi"] or x["vendeur"].lower() in ignores or not (meme_case or dispute) or x["langue"] not in (o["langue"], "?")
                 or x["etat"] not in scrap.ETATS or bool(GRADEE.search(x["commentaire"])) != o["gradee"]
                 or r["pays"] and x["pays"] != chez_moi):
             continue
@@ -458,14 +478,13 @@ def trier(o, offres, r, compte):
         motif = choix.get("motif", "")
         if motif == "brade" and x["prix"] > choix["prix"] + 0.004:
             motif = ""                         # il a remonté son prix : l'offre compte de nouveau
-        if holo and cle in r["natures"]:
-            motif = motif or ("" if r["natures"][cle]["version"] == mienne else "version")
-        elif holo and not meme_case:
-            sienne, doute = nature(x)
-            if sienne != mienne and not doute:
+        if dispute:
+            tranche = r["effets"].get(cle) if x["reverse"] else None
+            sien, doute = (tranche["effet"], False) if tranche else effet(o, x, offres)
+            if sien != mienne and not doute and not tranche:
                 continue
-            motif = motif or ("" if sienne == mienne else "case")
-        elif not motif and r["versions"] and autre_version(o, x) == "oui":
+            motif = motif or ("" if sien == mienne else "version" if tranche else "case")
+        if not motif and r["versions"] and not (dispute and x["reverse"]) and autre_version(comme, x) == "oui":
             motif = "commentaire"
         if not motif and x["special"] and not o["special"]:
             motif = "special"                  # une GD altérée se vend moins cher qu'une LP : ce n'est pas le prix d'une GD
@@ -544,15 +563,20 @@ def relever_marche(automate, relais, pause, tout):
 def conseiller(o, m, r, compte):
     """Le prix conseillé pour mon offre. Signée, altérée ou 1re édition : toujours à vérifier, car son prix se juge à part."""
     c = conseil(o, m, r, compte)
-    if m and r["versions"] and melange(o, m):
+    if m and r["versions"] and litige(m["offres"]):
+        mien, doute = mon_effet(o, m["offres"], r)
         restent = changent = 0
         for a in c["autres"]:                  # celles dont la réponse change le conseil sont montrées en premier
             if a["doute"] and not a["confirmee"]:
-                autre = conseil(o, m, {**r, "natures": {**r["natures"], a["cle"]: {"version": "holo" if a["nature"] == "reverse" else "reverse"}}}, compte)
+                contraire = mien if a["effet"] != mien else "normale" if mien != "normale" else "stamp"
+                autre = conseil(o, m, {**r, "effets": {**r["effets"], a["cle"]: {"effet": contraire}}}, compte)
                 a["compte"] = autre["avis"] != c["avis"] or abs((autre["cible"] or 0) - (c["cible"] or 0)) >= max(0.01, r["seuil"]) - 0.001
                 restent, changent = restent + 1, changent + a["compte"]
+        c = {**c, "litige": {"base_holo": base_holo(o, m["offres"]), "effet": mien, "doute": doute, "cle": cle_mienne(o), "confirmee": cle_mienne(o) in r["effets"]}}
         if restent:
-            c = {**c, "avis": "verifier", "raisons": [f"holo ou Reverse ? offres à confirmer : {restent}, dont {changent} qui changent le prix", *c["raisons"]]}
+            c = {**c, "avis": "verifier", "raisons": [f"offres Reverse à trancher : {restent}, dont {changent} qui changent le prix", *c["raisons"]]}
+        if doute:
+            c = {**c, "avis": "verifier", "raisons": ["dis d'abord quelle version est la tienne", *c["raisons"]]}
     if not o["special"] or c["avis"] == "inconnu":
         return c
     return {**c, "avis": "verifier", "raisons": ["signée, altérée ou 1re édition : prix à juger toi-même", *c["raisons"]]}
@@ -574,11 +598,16 @@ def conseil(o, m, r, compte):
                 "rivaux": [[x["etat"], x["prix"], x["vendeur"], x["pays"]] for x in liste[:6]],
                 "dessous": [[x["etat"], x["prix"]] for x in comparees if scrap.ETATS.index(x["etat"]) > scrap.ETATS.index(o["etat"])][:3]}
     rang = scrap.ETATS.index(o["etat"])
-    holo = r["versions"] and melange(o, m)
-    resultat["autres"] = [{"cle": (cle := cle_offre(o["marche"], x)), "motif": motif, "choisi": cle in r["ecartees"], "confirmee": holo and cle in r["natures"],
-                           "nature": r["natures"][cle]["version"] if holo and cle in r["natures"] else nature(x)[0] if holo else "", "doute": holo and nature(x)[1],
+    dispute = r["versions"] and litige(m["offres"])
+    def version_de(x, cle):
+        """Ce que la page montre de l'offre x : ce qu'elle est, si c'est à trancher, si je l'ai déjà fait."""
+        if not dispute or not x["reverse"]:
+            return {"effet": "", "doute": False, "confirmee": False}
+        suppose, doute = effet(o, x, m["offres"])
+        return {"effet": r["effets"][cle]["effet"] if cle in r["effets"] else suppose, "doute": doute, "confirmee": cle in r["effets"]}
+    resultat["autres"] = [{"cle": (cle := cle_offre(o["marche"], x)), "motif": motif, "choisi": cle in r["ecartees"], **version_de(x, cle),
                            **{k: x[k] for k in ("etat", "prix", "vendeur", "pays", "commentaire", "reverse")}}
-                          for x, motif in triees if (holo or motif != "case") and scrap.ETATS.index(x["etat"]) <= rang and (r["meilleurs"] or x["etat"] == o["etat"])][:30]
+                          for x, motif in triees if scrap.ETATS.index(x["etat"]) <= rang and (r["meilleurs"] or x["etat"] == o["etat"])][:30]
     if not liste:
         return {**resultat, "avis": "seul", "cible": None, "raisons": ["personne d'autre dans cet état ou mieux"]}
     def viser(parmi):
@@ -606,7 +635,7 @@ def conseil(o, m, r, compte):
         doutes.append("le concurrent visé annonce une holo : peut-être une autre version")
     # la case Reverse est souvent cochée au hasard : si plusieurs « Reverse » aussi belles sont moins chères, monter au-dessus d'elles ferait rater la vente
     if cible > mien and not o["reverse"]:
-        autres = trier(o, [{**x, "reverse": False} for x in m["offres"] if x["reverse"] and cle_offre(o["marche"], x) not in r["natures"]], r, compte)
+        autres = trier(o, [{**x, "reverse": False} for x in m["offres"] if x["reverse"] and cle_offre(o["marche"], x) not in r["effets"]], r, compte)
         autres = [x for x in rivaux(o, [x for x, motif in autres if not motif], r) if cents(x["prix"]) < cible]
         if len(autres) >= 2:
             vise = autres[0]

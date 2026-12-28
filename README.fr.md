@@ -109,7 +109,7 @@ Un message déjà présent dans la conversation n'est pas renvoyé, et tout s'ar
 
 Une offre est comparée à la même carte, dans la même langue et dans le même état ou mieux. Tu peux exclure une carte, lui fixer un prix minimum ou corriger le prix conseillé à la main. **Tout faire, prix compris**, dans **Autres actions**, se débloque après une première modification réussie.
 
-Pour une carte holo de base, les vendeurs confondent souvent holo simple et Reverse (holo + stamp dans les séries EX) : si un commentaire parle de « holo », « stamp » ou « flocon », le cockpit te demande de confirmer la version de chaque offre.
+La case Reverse de Cardmarket mélange plusieurs versions. Si un commentaire parle de « holo », « stamp » ou « flocon », une offre non cochée reste la carte normale, et tu tranches pour chaque offre cochée : normale, holo, stamp ou Reverse miroir.
 
 Ce module est récent : commence par des cartes peu chères.
 

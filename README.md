@@ -109,7 +109,7 @@ A message already in the conversation is not sent again, and everything stops if
 
 An offer is compared with the same card, in the same language and in the same condition or better. You can exclude a card, give it a minimum price or correct the suggested price by hand. **Do everything, prices included**, under **Other actions**, unlocks after a first successful change.
 
-For a card that is already holo, sellers often mix up plain holo and Reverse (holo + stamp in EX sets): if a comment mentions “holo”, “stamp” or “flocon”, the cockpit asks you to confirm the version of each offer.
+Cardmarket's Reverse box mixes several versions. If a comment mentions “holo”, “stamp” or “flocon”, an unticked offer remains the normal card, and you decide for each ticked offer: normal, holo, stamp or mirror Reverse.
 
 This module is recent: start with inexpensive cards.
 
