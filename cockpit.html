@@ -1205,7 +1205,7 @@ let reglagesK = {...DEPART_K, ...lire("colis", {})};
 reglagesK.bonus = {...DEPART_K.bonus, ...reglagesK.bonus};
 /* Colis gardés : [{vendeur, lignes, refusees, refus}]. refusees : cartes décochées chez lui ; refus : propositions déjà écartées. */
 let gardes = lire("colis-gardes", []);
-let vueK = lire("vue-colis", "tous");                          // "tous" | "gardes" | "decider"
+let vueK = lire("vue-colis", "tous");                          // "tous" | "gardes" | "decider" (ni gardé, ni à vérifier) | "verifier"
 /* Cartes à ne pas proposer : adresse -> {nom, quoi: "jamais" | "jour" | "commandee", date} */
 let sansAchat = new Map(lire("sans-achat", []).map(([c, v]) => [c, typeof v === "string" ? {nom: v, quoi: "jamais"} : v]));
 const aujourdhui = () => new Date().toLocaleDateString("fr-CA");
@@ -1482,8 +1482,8 @@ function dessinerColis() {
   const neuves = c => c.lignes.filter(x => x.evolution && x.evolution[0] !== "hausse").length;
   const tri = {gain: (a, b) => b.gain - a.gain, pct: (a, b) => b.gain / b.valeur - a.gain / a.valeur, cartes: (a, b) => b.lignes.length - a.lignes.length || b.gain - a.gain, total: (a, b) => a.prix + a.port - b.prix - b.port,
     nouveau: (a, b) => neuves(b) - neuves(a) || b.gain - a.gain}[triColis];
-  const complets = [...r.gardes, ...[...r.colis].sort(tri)], estGarde = c => gardes.some(g => g.vendeur === c.nom), nbGardes = complets.filter(estGarde).length, aVoir = c => c.lignes.some(x => doitVerifier(c.nom, x)), nbVerif = complets.filter(aVoir).length;
-  const vue = (vueK === "verifier" ? nbVerif : nbGardes) ? vueK : "tous", tous = vue === "tous" ? complets : complets.filter(vue === "verifier" ? aVoir : c => estGarde(c) === (vue === "gardes")), aTrancher = new Set(conflitsOuverts().flatMap(c => c.colis.map(k => k.vendeur)));
+  const complets = [...r.gardes, ...[...r.colis].sort(tri)], estGarde = c => gardes.some(g => g.vendeur === c.nom), nbGardes = complets.filter(estGarde).length, aVoir = c => c.lignes.some(x => doitVerifier(c.nom, x)), nbVerif = complets.filter(aVoir).length, aDecider = c => !estGarde(c) && !aVoir(c);
+  const vue = {verifier: nbVerif, gardes: nbGardes, decider: nbGardes || nbVerif}[vueK] ? vueK : "tous", tous = vue === "tous" ? complets : complets.filter({verifier: aVoir, gardes: estGarde, decider: aDecider}[vue]), aTrancher = new Set(conflitsOuverts().flatMap(c => c.colis.map(k => k.vendeur)));
   const attente = r.attente.filter(a => (sansAchat.get(chemin(a.lien))?.quoi ?? "seuil") === "seuil"), coches = new Map(tous.map(c => [c, colisCoche(c)])), pris = [...coches.values()].filter(c => c.lignes.length);
   const somme = f => pris.reduce((s, c) => s + f(c), 0), nb = somme(c => c.lignes.reduce((s, x) => s + x.quantite, 0));
   const payer = euros(somme(c => c.prix + c.port));
@@ -1526,7 +1526,7 @@ function dessinerColis() {
   const RAISON = {"sans repère": t("moins de 3 vendeurs, pas de prix de référence"), port: t("une bonne offre existe, mais le port mange le gain, ou tes limites sont atteintes"), prix: t("prix alignés")};
   const choixTri = h("select", {onchange: e => { triColis = e.target.value; dessinerColis(); }}, [["gain", t("gain en €")], ["pct", t("gain en %")], ["cartes", t("nombre de cartes")], ["total", t("prix du colis")], ["nouveau", t("nouveautés d'abord")]].map(([v, t]) => h("option", {value: v}, t)));
   choixTri.value = triColis;
-  const filtres = [["tous", t("Tous"), complets.length], ...(nbGardes ? [["gardes", t("Gardés"), nbGardes], ["decider", t("À décider"), complets.length - nbGardes]] : []), ...(nbVerif ? [["verifier", t("À vérifier"), nbVerif]] : [])];
+  const filtres = [["tous", t("Tous"), complets.length], ...(nbGardes ? [["gardes", t("Gardés"), nbGardes]] : []), ["decider", t("À décider"), complets.filter(aDecider).length], ...(nbVerif ? [["verifier", t("À vérifier"), nbVerif]] : [])];
   const enAttente = ajoutsEnAttente();
   zone.replaceChildren(
     nbGardes || nbVerif ? h("div", {className: "rang onglets", role: "group", "aria-label": t("Colis affichés")}, filtres.map(([v, nom, n]) =>
@@ -1537,7 +1537,7 @@ function dessinerColis() {
       r.optimal ? "" : h("span", {className: "puce attention"}, t("Calcul interrompu, pas forcément le meilleur")), tous.length > 1 ? h("label", {className: "pousse"}, t("Trier par "), choixTri) : "") : "",
     r.commentaires ? "" : h("p", {className: "doux petit", style: "margin:0"}, t("Commentaires des vendeurs absents : refais un relevé, sinon une carte détruite peut passer pour une affaire.")),
     r.depasse ? h("p", {className: "erreur"}, t("Les colis gardés dépassent déjà ton budget : je n'en propose pas d'autre.")) : "",
-    ...(tous.length ? tous.map(colis) : [h("div", {className: "bloc"}, complets.length ? t("Tous les colis proposés sont déjà gardés.") : t("Aucun colis ne vaut le coup avec ces réglages. Tu peux attendre, ou baisser les seuils."))]),
+    ...(tous.length ? tous.map(colis) : [h("div", {className: "bloc"}, complets.length ? nbVerif ? t("Tous les colis proposés sont déjà gardés ou à vérifier.") : t("Tous les colis proposés sont déjà gardés.") : t("Aucun colis ne vaut le coup avec ces réglages. Tu peux attendre, ou baisser les seuils."))]),
     tous.length > 1 || complets.some(c => colisPris.has(c.nom)) ? barreColis(complets, tous) : "",
     vue === "gardes" || vue === "verifier" ? "" : h("details", {className: "bloc", open: attenteOuverte, ontoggle: e => { attenteOuverte = e.target.open; }}, h("summary", {}, h("strong", {}, t`${pluriel(attente.length, t("carte"))} à attendre, avec leur prix cible`)),
       h("div", {className: "defile", style: "margin-top:.6rem"}, h("table", {}, entete([t("Carte"), t("Offre la plus proche"), t("J'achète sous (€)"), t("Pourquoi attendre"), ""]), h("tbody", {}, attente.slice(0, attenteVue).map(a => h("tr", {},
