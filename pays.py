@@ -78,6 +78,40 @@ def enregistrer(recus):
     return r
 
 
+# ---------------------------------------------------------------- vendeurs en vacances
+
+FORMAT_VU = "%d/%m/%Y %H:%M"                   # celui de « Relevé le »
+
+
+def lire_vacances():
+    """{vendeur: date où son profil disait « On Vacation »}"""
+    try:
+        d = json.loads((DOSSIER / "vacances.json").read_text(encoding="utf-8"))
+        return {str(v): q for v, q in d.items() if datetime.strptime(q, FORMAT_VU)}
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
+
+
+def noter_vacances(vendeur, parti=True):
+    d = {v: q for v, q in lire_vacances().items() if v.lower() != vendeur.lower()}
+    if parti:
+        d[vendeur] = datetime.now().strftime(FORMAT_VU)
+    _ecrire("vacances.json", d)
+
+
+def en_vacances(vus):
+    """
+    {vendeur: date} de ceux qui y sont encore. vus : (vendeur, « Relevé le ») de chaque offre relevée. Le site cache les offres d'un
+    vendeur en vacances : une offre relevée après cette date prouve son retour.
+    """
+    partis = {v.lower(): (v, datetime.strptime(q, FORMAT_VU)) for v, q in lire_vacances().items()}
+    for vendeur, releve in vus:
+        p = partis.get((vendeur or "").lower())
+        if p and releve and datetime.strptime(releve, FORMAT_VU) > p[1]:
+            del partis[vendeur.lower()]
+    return {v: q.strftime(FORMAT_VU) for v, q in partis.values()}
+
+
 def zone(r=None):
     """Ce que couvre un relevé avec ces réglages : un pays, ou « monde »."""
     r = r or lire()
@@ -99,7 +133,7 @@ def adresse(url, r=None):
     L'adresse à ouvrir pour une carte. Celle des listes sert d'identifiant et contient toujours sellerCountry=12 :
     seul le filtre change, l'identifiant jamais.
     """
-    if "/Account/" in url:                     # une conversation : pas de filtre
+    if "/Account/" in url or "/Users/" in url:      # une conversation, un profil : pas de filtre
         return url
     r = r or lire()
     avant, _, filtres = url.partition("?")

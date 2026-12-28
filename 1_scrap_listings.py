@@ -58,7 +58,7 @@ import tempfile
 import threading
 import time
 import webbrowser
-from collections import Counter
+from collections import Counter, defaultdict
 from ctypes import wintypes
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -1830,6 +1830,7 @@ def visiter(pages, faire, automate, relais, pause, verbe="Le travail"):
 # ---------------------------------------------------------------- remplir le panier Cardmarket
 
 BOUTON_PANIER = "put in shopping cart"
+EN_VACANCES = "vendeur en vacances"
 CONFIRMATION = 15              # secondes laissées au site pour confirmer un ajout
 PAGE_PRETE = 1.5               # secondes entre l'affichage d'une fiche et le premier clic : ses scripts se chargent
 
@@ -1846,6 +1847,7 @@ class Article:
     reverse: bool
     prix: float
     quantite: int = 1
+    paye: float = 0.0           # prix de l'offre vraiment ajoutée, ou trouvée plus chère ; 0 si aucune
 
     @property
     def chemin(self):
@@ -1884,11 +1886,12 @@ def trouver_offre(jetons, a):
 
 @dataclass(eq=False)
 class Lot:
-    """La page d'une carte et ce qu'on y prend, chez un ou plusieurs vendeurs."""
+    """La page d'une carte et ce qu'on y prend, chez un ou plusieurs vendeurs ; ou le profil d'un vendeur à vérifier."""
     nom: str
     chemin: str
     url: str
     articles: list
+    vendeur: str = ""
 
 
 def remplir_panier(articles, automate, arret, connexion, suivi, relais=None):
@@ -1945,7 +1948,7 @@ def remplir_panier(articles, automate, arret, connexion, suivi, relais=None):
             if not trouvee:
                 return fait, "offre introuvable : vendue, ou modifiée depuis le relevé"
             numero, offre, fiche = trouvee
-            prix = prix_en_nombre(offre["Prix"])
+            prix = a.paye = prix_en_nombre(offre["Prix"])
             if prix > a.prix + 0.005:
                 return fait, f"prix monté à {offre['Prix']} € : je ne l'ajoute pas"
             avant = montant_panier(fiche[2])
@@ -1994,7 +1997,43 @@ def remplir_panier(articles, automate, arret, connexion, suivi, relais=None):
         lots.setdefault(a.url, Lot(a.nom, a.chemin, lieux.adresse(a.url), [])).articles.append(a)
     pages = list(lots.values())
 
+    des_vendeurs = {}                          # vendeur -> ses articles
+    for a in articles:
+        des_vendeurs.setdefault(a.vendeur, []).append(a)
+    absentes, vus, verifies, partis = defaultdict(list), set(), set(), set()
+
+    def en_vacances(lot):
+        """Le profil de ce vendeur dit-il « On Vacation » ?"""
+        fin, debut = time.monotonic() + 15, None
+        while time.monotonic() < fin:
+            textes = [t.strip().lower() for t, *_ in sans_icones(lire_fiche(lot)[2])]
+            if "on vacation" in textes:
+                return True
+            if lot.vendeur.lower() in textes:
+                debut = debut or time.monotonic()
+                if time.monotonic() - debut > 2:
+                    return False
+            attente[0]()
+        return False
+
+    def verifier_vendeur(lot, attendre):
+        print(f"  {lot.vendeur} : ses cartes sont introuvables, je regarde s'il est en vacances.")
+        attente[0] = attendre or pause
+        if not attendre or not en_vacances(lot):
+            print("  Pas en vacances : ses cartes sont vendues, ou modifiées.")
+            return
+        partis.add(lot.vendeur)
+        try:
+            lieux.noter_vacances(lot.vendeur)
+        except (OSError, ValueError) as e:
+            print(f"  ! Vacances non notées : {e}")
+        print(f"  ! {lot.vendeur} est en vacances : je mets ses offres de côté jusqu'à son retour.")
+        for a in absentes[lot.vendeur]:
+            suivi(a, faits[id(a)], EN_VACANCES)
+
     def faire(lot, attendre):
+        if lot.vendeur:
+            return verifier_vendeur(lot, attendre)
         if attendre:
             attente[0] = attendre
             time.sleep(PAGE_PRETE)
@@ -2005,13 +2044,22 @@ def remplir_panier(articles, automate, arret, connexion, suivi, relais=None):
                 continue
             pause()                            # l'arrêt demandé compte ici, jamais entre un clic et sa confirmation
             print(f"[{len(finis) + 1}/{len(articles)}] {a.nom} chez {a.vendeur}")
-            fait, message = ajouter(a) if attendre else (faits[id(a)], "page illisible")
+            fait, message = (faits[id(a)], EN_VACANCES) if a.vendeur in partis else ajouter(a) if attendre else (faits[id(a)], "page illisible")
             finis.add(id(a))
             compte["complets"] += fait == a.quantite
             compte["doutes"] = compte["doutes"] + 1 if "non confirmé" in message else 0
             print(f"  {'Ajoutée' if fait == a.quantite else '! ' + message}"
                   + (f" ({fait} sur {a.quantite})" if a.quantite > 1 else ""))
             suivi(a, fait, message)
+            if message.startswith("offre introuvable"):
+                absentes[a.vendeur].append(a)
+            elif attendre and message != EN_VACANCES:
+                vus.add(a.vendeur)
+            # aucune de ses cartes n'est là : toutes vendues, c'est peu probable
+            if (a.vendeur not in vus | verifies and absentes[a.vendeur]
+                    and len(absentes[a.vendeur]) >= min(2, len(des_vendeurs[a.vendeur]))):
+                verifies.add(a.vendeur)
+                pages.insert(1, Lot(f"Profil de {a.vendeur}", f"/Users/{a.vendeur}", f"{BASE}/en/Pokemon/Users/{a.vendeur}", [], a.vendeur))
         if compte["doutes"] >= ECHECS_MAX and len(pages) > 1:
             print("Le site ne confirme plus les ajouts : j'arrête là.")
             del pages[1:]

@@ -246,6 +246,7 @@ def lire_listings():
         alertes.append("Relevé fait avec l'ancienne version (offres et envois suivis incomplets) : refais le script 1")
     if "Pays" in df.columns:
         PAYS_VENDEUR.update((v.lower(), p) for v, p in zip(df["Vendeur"], df["Pays"]) if v and p)
+    absents = {v.lower() for v in lieux.en_vacances(zip(df["Vendeur"], df["Relevé le"]))}
     reglages, grilles, sans_tarif = lieux.lire(), lire_frais(), Counter()
     for lien, bloc in df.groupby("Lien", sort=False):
         i, premiere = len(cartes), bloc.iloc[0]
@@ -258,7 +259,7 @@ def lire_listings():
             alertes.append(f"{premiere['Carte']} : prix datant de {(datetime.now() - releve).days} jours")
         bonnes = [o for o in bloc.to_dict("records")
                   if o["Vendeur"] and o["Conforme"].strip().lower() == "oui"
-                  and o["Vendeur"].lower() not in VENDEURS_EXCLUS
+                  and o["Vendeur"].lower() not in VENDEURS_EXCLUS and o["Vendeur"].lower() not in absents
                   and lieux.accepte(pays_vendeur(o["Vendeur"]), reglages)]
         sans_tarif.update(pays_vendeur(o["Vendeur"]) for o in bonnes if pays_vendeur(o["Vendeur"]) not in grilles)
         bonnes = [o for o in bonnes if pays_vendeur(o["Vendeur"]) in grilles]

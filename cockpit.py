@@ -133,6 +133,10 @@ class Connexion:
         self.faite = self.confirmee.is_set
 
 
+# ce qui a empêché un ajout, d'après le début du message du script 1
+ECHECS = (("prix monté", "prix"), ("offre introuvable", "introuvable"), (scrap.EN_VACANCES, "vacances"), ("ajout non confirmé", "doute"))
+
+
 class Releve:
     """Le travail en cours dans le navigateur, un seul à la fois : relevé, ajout au panier Cardmarket, ventes ou messages."""
 
@@ -142,6 +146,7 @@ class Releve:
         self.lignes, self.reste, self.fait, self.total, self.reussi = [], "", 0, 0, None
         self.genre, self.numero, self.ajouts = "releve", 0, []
         self.automate = self.relais = None
+        self.etapes = []                       # moment où chaque carte a commencé, pour estimer le temps restant
 
     @property
     def en_cours(self):
@@ -153,6 +158,7 @@ class Releve:
             m = re.match(r"\[(\d+)/(\d+)\]", x)
             if m:
                 self.fait, self.total = int(m.group(1)) - 1, int(m.group(2))
+                self.etapes.append(time.monotonic())
             if x.strip():
                 self.lignes.append(x)
 
@@ -163,7 +169,7 @@ class Releve:
                 raise Erreur("Un travail est déjà en cours dans le navigateur : attends sa fin ou arrête-le.")
             self.stop.clear()
             self.connexion = Connexion()
-            self.lignes, self.reste, self.fait, self.total, self.reussi = [], "", 0, 0, None
+            self.lignes, self.reste, self.fait, self.total, self.reussi, self.etapes = [], "", 0, 0, None, []
             self.genre, self.numero, self.ajouts = genre, int(time.time() * 1000), []
             self.fil = threading.Thread(target=self._travailler, args=(travail,), daemon=True)
             self.fil.start()
@@ -188,8 +194,9 @@ class Releve:
 
     def remplir(self, articles, adresse, delai):
         def suivi(article, fait, message):
-            self.ajouts.append({"cle": article.cle, "nom": article.nom, "vendeur": article.vendeur,
-                                "fait": fait, "voulu": article.quantite, "message": message})
+            self.ajouts.append({"cle": article.cle, "nom": article.nom, "vendeur": article.vendeur, "lien": article.url, "prix": article.prix,
+                                "paye": article.paye, "fait": fait, "voulu": article.quantite, "message": message,
+                                "genre": next((g for debut, g in ECHECS if message.startswith(debut)), "autre") if message else ""})
 
         def travail(automate):
             self.relais = scrap.Relais(adresse + "relais") if adresse else None
@@ -257,12 +264,23 @@ class Releve:
             self.ecrire("\n")
             del self.sortie.fils[moi]
 
+    def restant(self):
+        """Secondes restantes, d'après les 20 dernières cartes ; None tant qu'on ne sait pas, ou pendant un blocage."""
+        etapes = self.etapes[-21:]
+        if not self.en_cours or len(etapes) < 4 or self.automate and self.automate.blocage:
+            return None
+        durees = sorted(b - a for a, b in zip(etapes, etapes[1:]))
+        normales = [d for d in durees if d <= 5 * durees[len(durees) // 2]]       # sans les pauses
+        moyenne = sum(normales) / len(normales)
+        ici = min(moyenne, time.monotonic() - etapes[-1])
+        return round(max(0, moyenne * (self.total - self.fait) - ici))
+
     def etat(self, depuis=0):
         return {"en_cours": self.en_cours, "arret": self.stop.is_set() and self.en_cours,
                 "connexion": self.en_cours and self.connexion.attend, "fait": self.fait,
                 "blocage": self.automate.blocage if self.en_cours and self.automate else "", "reprendre": bool(self.relais),
                 "genre": self.genre, "numero": self.numero, "ajouts": self.ajouts,
-                "total": self.total, "reussi": self.reussi, "lignes": self.lignes[depuis:], "n": len(self.lignes)}
+                "total": self.total, "restant": self.restant(), "reussi": self.reussi, "lignes": self.lignes[depuis:], "n": len(self.lignes)}
 
 
 def affaires_nouvelles():
@@ -327,6 +345,7 @@ class Cockpit:
             "modes": [{"cle": k, "nom": v[0], "aide": v[1]} for k, v in optimiseur.MODES.items()],
             "ventes_nouveau": optimiseur.VENTES_NOUVEAU, "perime": version() != VERSION,
             "lettre": scrap.prix_lettre(), "reglages": self.reglages(),
+            "vacances": lieux.en_vacances((x.get("Vendeur"), x.get("Relevé le")) for l in listings.values() for x in l),
         }
 
     def reglages(self):
@@ -610,7 +629,7 @@ class Cockpit:
             if tour < self.demande:
                 return {"perime": True}
             fichiers = [DOSSIER / n for n in ("listings.csv", "frais_port.csv", "vendeurs.csv", "corrections.json",
-                                                    "vendeurs_exclus.txt", "reglages.json", "ports.json")]
+                                                    "vendeurs_exclus.txt", "reglages.json", "ports.json", "vacances.json")]
             cle = (tuple(reglages.items()), tuple(f.stat().st_mtime_ns if f.exists() else 0 for f in fichiers))
             if cle not in self.cache:
                 optimiseur = charger("2_optimiser_panier.py")
@@ -693,6 +712,12 @@ class Cockpit:
         """Les offres d'une carte chez les vendeurs de mes autres colis."""
         noms = [str(v)[:100] for v in corps.get("vendeurs") or []][:500]
         return self._acheter(corps, lambda o, config, reglages: o.chez(config, reglages, str(corps.get("lien") or ""), noms))
+
+    def vacances(self, corps):
+        """Oublie les vacances d'un vendeur : ses offres comptent de nouveau."""
+        with self.ecriture:
+            lieux.noter_vacances(str(corps.get("vendeur") or "")[:100], False)
+        return {"ok": True}
 
     def corrections(self):
         try:
@@ -883,7 +908,7 @@ class Requete(BaseHTTPRequestHandler):
                    "/api/messages/envoyer": c.envoyer_messages, "/api/releve/stop": c.arreter_releve,
                    "/api/releve/reprendre": c.reprendre,
                    "/api/releve/connecte": c.confirmer_connexion, "/api/parcourir": c.parcourir, "/api/panier": c.panier,
-                   "/api/affaires": c.affaires, "/api/colis": c.colis, "/api/vendeur": c.vendeur, "/api/chez": c.chez, "/api/nouveautes": c.nouveautes, "/api/historique": c.historique, "/api/correction": c.corriger,
+                   "/api/affaires": c.affaires, "/api/colis": c.colis, "/api/vendeur": c.vendeur, "/api/chez": c.chez, "/api/vacances": c.vacances, "/api/nouveautes": c.nouveautes, "/api/historique": c.historique, "/api/correction": c.corriger,
                    "/api/vendeurs": c.corriger_vendeur, "/api/frais": c.enregistrer_frais, "/api/quitter": self.quitter,
                    "/api/redemarrer": self.redemarrer, "/api/langue": c.choisir_langue, "/api/reglages": c.regler,
                    "/api/ports": c.ports, "/api/ports/charger": c.charger_ports}
