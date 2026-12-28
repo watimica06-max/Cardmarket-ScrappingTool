@@ -1081,6 +1081,7 @@
   "hors des filtres": "outside the filters",
   "personne d'autre dans cet état ou mieux": "nobody else in this condition or better",
   "prix isolé ignoré : {0} à {1} €": "isolated price ignored: {0} at €{1}",
+  "{0} offres cochées Reverse sont moins chères, dès {1} €": "{0} offers ticked Reverse are cheaper, from €{1}",
   "le moins cher est très en dessous du suivant": "the cheapest is far below the next one",
   "une {0} est à {1} €": "a {0} is at €{1}",
   "une {0} se vend plus cher ({1} €)": "a {0} sells for more (€{1})",

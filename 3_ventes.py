@@ -552,6 +552,14 @@ def conseil(o, m, r, compte):
         doutes.append("le moins cher est très en dessous du suivant")
     if r["versions"] and autre_version(o, vise) == "peut-être" and not r["ecartees"].get(cle_offre(o["marche"], vise)):
         doutes.append("le concurrent visé annonce une holo : peut-être une autre version")
+    # la case Reverse est souvent cochée au hasard : si plusieurs « Reverse » aussi belles sont moins chères, monter au-dessus d'elles ferait rater la vente
+    if cible > mien and not o["reverse"]:
+        autres = trier(o, [{**x, "reverse": False} for x in m["offres"] if x["reverse"]], r, compte)
+        autres = [x for x in rivaux(o, [x for x, motif in autres if not motif], r) if cents(x["prix"]) < cible]
+        if len(autres) >= 2:
+            vise = autres[0]
+            cible = max(mien, cents(vise["prix"]) - cents(r["ecart"]))
+            raisons.append(f"{len(autres)} offres cochées Reverse sont moins chères, dès {vise['prix']:.2f} €")
     if vise["etat"] != o["etat"]:
         raisons.append(f"une {vise['etat']} est à {vise['prix']:.2f} €")
     planchers = [cents(r["plancher"]), cents(r["planchers"].get(o["cle"], 0)), cents(PRIX_IMAGE) if o["scan"] else 0]
