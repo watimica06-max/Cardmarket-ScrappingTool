@@ -1182,6 +1182,11 @@
   "Royaume-Uni": "United Kingdom"
  },
  "serveur": {
+  "le marché a bougé : {0} € conseillés maintenant, je n'ai rien changé": "the market has moved: €{0} suggested now, I changed nothing",
+  "le marché a bougé : ton prix actuel est bon, je n'ai rien changé": "the market has moved: your current price is fine, I changed nothing",
+  "le marché a bougé : {0} € n'était plus le bon prix au moment de le changer": "the market has moved: €{0} was no longer the right price when changing it",
+  "{0#} carte(s) mise(s) à jour dans les prix du marché.": "{0} card(s) updated in the market prices.",
+  "{0#} prix laissé(s) tel(s) quel(s) : le marché a bougé, regarde les nouveaux conseils.": "{0} price(s) left as they were: the market has moved, look at the new suggestions.",
   "vendeur en vacances": "seller on vacation",
   "{0} : ses cartes sont introuvables, je regarde s'il est en vacances.": "{0}: their cards cannot be found, checking whether they are on vacation.",
   "Pas en vacances : ses cartes sont vendues, ou modifiées.": "Not on vacation: their cards are sold, or changed.",

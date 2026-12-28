@@ -99,7 +99,7 @@ DELAI_ALERTE = 30              # secondes sans la bonne page avant de prévenir 
 TITRE_RELAIS = "Relevé des cartes"     # page du cockpit qui mène d'une carte à la suivante, sans « Cardmarket » dedans
 LISERE = 12                    # pixels laissés à l'écran par la fenêtre rangée : entièrement cachée, elle s'endormirait
 NAVIGATEURS = {"msedge.exe", "chrome.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe"}
-RELU_H = 1                     # pendant un ajout au panier, une carte relevée depuis moins longtemps n'est pas relue
+RELU_H = 6                     # pendant un ajout au panier, une carte relevée depuis moins longtemps n'est pas relue
 FRAICHEUR_H = 24               # une carte relevée depuis moins longtemps n'est pas redemandée
 
 BASE = "https://www.cardmarket.com"

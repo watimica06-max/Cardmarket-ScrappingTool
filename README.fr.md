@@ -108,7 +108,7 @@ Un message déjà présent dans la conversation n'est pas renvoyé, et tout s'ar
 
 ![Mes ventes : prix conseillés et garde-fous](docs/images/fr/ventes.png)
 
-Une offre est comparée à la même carte, dans la même langue et dans le même état ou mieux. Tu peux exclure une carte, lui fixer un prix minimum ou corriger le prix conseillé à la main. **Tout faire, prix compris**, dans **Autres actions**, se débloque après une première modification réussie.
+Une offre est comparée à la même carte, dans la même langue et dans le même état ou mieux. Au moment de changer un prix conseillé, le cockpit le revérifie avec les offres affichées ; si le marché a bougé, il ne change rien et te montre le nouveau conseil. Tu peux exclure une carte, lui fixer un prix minimum ou corriger le prix conseillé à la main. **Tout faire, prix compris**, dans **Autres actions**, se débloque après une première modification réussie.
 
 La case Reverse de Cardmarket mélange plusieurs versions. Si un commentaire parle de « holo », « stamp » ou « flocon », une offre non cochée reste la carte normale, et tu tranches pour chaque offre cochée : normale, holo, stamp ou Reverse miroir.
 

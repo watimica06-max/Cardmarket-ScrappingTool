@@ -59,6 +59,7 @@ GROS_ECART = 0.5               # en euros : en dessous, une forte variation en %
 ECART_ISOLE = 0.2              # en euros : en dessous, un prix bas n'est pas traité comme isolé
 VIEUX_H = 72                   # au-delà, un prix conseillé est à vérifier
 CONFIRMATION = 15              # secondes laissées au site pour confirmer une modification
+BOUGE = "le marché a bougé"
 DOUTES_MAX = 2                 # modifications non confirmées d'affilée avant l'arrêt
 ETATS_SITE = {"MT": "Mint", "NM": "Near Mint", "EX": "Excellent", "GD": "Good", "LP": "Light Played", "PL": "Played", "PO": "Poor"}
 GRADEE = re.compile(r"\b(PCA|PSA|CGC|BGS|CCC|SGC|ACE|AFG|graded|grad[ée]e?s?)\b", re.I)
@@ -578,6 +579,9 @@ def conseiller(o, m, r, compte):
             c = {**c, "avis": "verifier", "raisons": [f"offres Reverse à trancher : {restent}, dont {changent} qui changent le prix", *c["raisons"]]}
         if doute:
             c = {**c, "avis": "verifier", "raisons": ["dis d'abord quelle version est la tienne", *c["raisons"]]}
+    refuse = (m or {}).get("refuses", {}).get(o["cle"])
+    if refuse is not None and c["avis"] in ("baisser", "monter", "verifier") and c["cible"]:
+        c = {**c, "avis": "verifier", "raisons": [f"le marché a bougé : {refuse:.2f} € n'était plus le bon prix au moment de le changer", *c["raisons"]]}
     if not o["special"] or c["avis"] == "inconnu":
         return c
     return {**c, "avis": "verifier", "raisons": ["signée, altérée ou 1re édition : prix à juger toi-même", *c["raisons"]]}
@@ -740,6 +744,7 @@ def noter_photo(n, date):
 class Changement:
     offre: dict
     nouveau: float
+    conseille: bool = False     # le prix conseillé, pas un prix tapé à la main : à revérifier devant la page
 
 
 def verifier_changements(demandes, date):
@@ -747,7 +752,7 @@ def verifier_changements(demandes, date):
     stock, changements = lire_json(STOCK, {}), []
     if not stock or stock["date"] != date:
         raise ValueError("Tes offres ont été relues entre-temps : recharge la page.")
-    par_n = {o["n"]: o for o in stock["offres"]}
+    par_n, marche, reglages = {o["n"]: o for o in stock["offres"]}, lire_json(MARCHE, {}), lire_reglages()
     for d in demandes:
         o, nouveau = par_n.get(d["n"]), round(float(d["nouveau"]), 2)
         if not o or abs(o["prix"] - float(d["ancien"])) > 0.004:
@@ -756,7 +761,8 @@ def verifier_changements(demandes, date):
         if not math.isfinite(nouveau) or not mini <= nouveau <= 50000:
             raise ValueError(f"Prix refusé pour {o['nom']} : {mini:.2f} € minimum" + (" avec une photo." if o["scan"] else "."))
         if abs(nouveau - o["prix"]) > 0.004:
-            changements.append(Changement(o, nouveau))
+            cible = conseiller(o, marche.get(o["marche"]), reglages, stock["compte"])["cible"]
+            changements.append(Changement(o, nouveau, cible is not None and abs(cible - nouveau) < 0.005))
     if len({c.offre["n"] for c in changements}) != len(changements):
         raise ValueError("La même offre est demandée deux fois.")
     return changements
@@ -784,18 +790,48 @@ def semblables(jetons, o, prix):
             and x["stock"] == o["quantite"] and x["commentaire"] == scrap.propre(o["commentaire"]) and x["special"] == o["special"] and abs(x["prix"] - prix) < 0.005]
 
 
-def changer(automate, page, c, pause):
-    """Modifie le prix d'une offre sur la page de sa carte, déjà affichée. Renvoie "modifié", ou ce qui l'a empêché."""
+def marche_affiche(automate, page, fiche, offres, r, compte, pause):
+    """
+    Le marché de cette carte d'après les offres déjà à l'écran, sans jamais cliquer sur « afficher plus » ; None si elles ne
+    suffisent pas à connaître le bas du marché pour chacune de mes offres.
+    """
+    souhait, avant = scrap.Souhait(page.nom, page.chemin, 1, set(), "", "Any", 0), None
+    for _ in range(6):                         # deux lectures pareilles : la page a fini de s'afficher
+        lignes, ecartees, _ = scrap.analyser_jetons(fiche[2], souhait, True)
+        lues = [en_offre(x) for x in lignes]
+        if lues and lues == avant:
+            break
+        avant = lues
+        pause()
+        fiche = lire_ici(automate, page, pause)
+    else:
+        return None
+    if not scrap.lecture_saine(lignes, ecartees):
+        return None
+    if fiche[1] and not all(len(rivaux(o, [x for x, motif in trier(o, lues, r, compte) if not motif], r)) >= r["rang"] + 4 for o in offres):
+        return None
+    return {"date": datetime.now().strftime(FORMAT), "complet": True, "offres": lues}
+
+
+def changer(automate, page, c, pause, controler=None):
+    """
+    Modifie le prix d'une offre sur la page de sa carte, déjà affichée. Renvoie "modifié", ou ce qui l'a empêché.
+    controler(fiche) : dernier avis avant d'ouvrir la modification ; "" pour continuer.
+    """
     o, fin = c.offre, time.monotonic() + 8
     time.sleep(scrap.PAGE_PRETE)               # les scripts du site se chargent
     while True:
-        jetons = lire_ici(automate, page, pause)[2]
+        fiche = lire_ici(automate, page, pause)
+        jetons = fiche[2]
         avant, deja = semblables(jetons, o, o["prix"]), semblables(jetons, o, c.nouveau)
         if avant or time.monotonic() > fin:
             break
         pause()
     if not avant:
         return "modifié" if deja else "offre introuvable à ce prix : vendue, ou modifiée depuis le relevé"
+    empeche = controler(fiche) if controler else ""
+    if empeche:
+        return empeche
     hwnd, sys_ = automate.page[0], automate.sys
     if not sys_.ouvrir_modification(hwnd, avant[0], o["prix"]):
         return "le bouton « Edit » n'a pas répondu"
@@ -836,12 +872,36 @@ def changer(automate, page, c, pause):
 def modifier_prix(changements, automate, relais, pause, suivi=None):
     """Applique ces changements. Renvoie vrai s'ils sont tous passés."""
     pages = [Page(c.offre["nom"], c.offre["chemin"], c.offre["lien"], c) for c in changements]
-    nombre, compte = len(pages), {"faits": 0, "doutes": 0, "traites": 0}
+    nombre, compte = len(pages), {"faits": 0, "doutes": 0, "traites": 0, "releves": 0, "bouges": 0}
+    reglages = lire_reglages()
+
+    def controler(p, c, fiche, attendre):
+        """Met le marché de la carte à jour avec la page ouverte, et revérifie un prix conseillé : "" s'il tient toujours."""
+        stock, marche, o = lire_json(STOCK, {}), lire_json(MARCHE, {}), c.offre
+        miennes = [x for x in stock.get("offres", []) if x["marche"] == o["marche"] and not dans_le_choix(x, reglages)] or [o]
+        neuf = marche_affiche(automate, p, fiche, miennes, reglages, stock.get("compte", ""), attendre)
+        if not neuf:
+            return ""                          # pas assez d'offres à l'écran : le prix demandé reste le meilleur avis
+        cible = conseiller(o, neuf, reglages, stock.get("compte", ""))["cible"]
+        # le même prix, à moins que ce qui ne vaut pas la peine de bouger d'après les réglages
+        tient = not c.conseille or cible is not None and abs(cible - c.nouveau) < max(0.005, reglages["seuil"] - 0.001)
+        refuses = {k: x for k, x in marche.get(o["marche"], {}).get("refuses", {}).items() if k != o["cle"]}
+        if not tient:
+            refuses[o["cle"]] = c.nouveau
+        if refuses:
+            neuf["refuses"] = refuses
+        marche[o["marche"]] = neuf
+        ecrire_json(MARCHE, marche)
+        compte["releves"] += 1
+        if tient:
+            return ""
+        compte["bouges"] += 1
+        return f"{BOUGE} : {cible:.2f} € conseillés maintenant, je n'ai rien changé" if cible is not None else f"{BOUGE} : ton prix actuel est bon, je n'ai rien changé"
 
     def faire(p, attendre):
         c, o = p.objet, p.objet.offre
         print(f"[{compte['traites'] + 1}/{nombre}] {o['nom']} {o['etat']}{' Reverse' if o['reverse'] else ''} : {o['prix']:.2f} € -> {c.nouveau:.2f} €")
-        resultat = changer(automate, p, c, attendre) if attendre else "page illisible"
+        resultat = changer(automate, p, c, attendre, lambda fiche: controler(p, c, fiche, attendre)) if attendre else "page illisible"
         compte["traites"] += 1
         reussi = resultat == "modifié"
         compte["faits"] += reussi
@@ -861,6 +921,10 @@ def modifier_prix(changements, automate, relais, pause, suivi=None):
             del pages[1:]
 
     visiter(pages, faire, automate, relais, pause, "La modification des prix")
+    if compte["releves"]:
+        print(f"\n{compte['releves']} carte(s) mise(s) à jour dans les prix du marché.")
+    if compte["bouges"]:
+        print(f"{compte['bouges']} prix laissé(s) tel(s) quel(s) : le marché a bougé, regarde les nouveaux conseils.")
     print(f"\n{compte['faits']} offre(s) sur {nombre} modifiée(s).")
     return compte["faits"] == nombre
 
@@ -893,7 +957,7 @@ def travailler(etapes, automate, arret, connexion, relais, tout=False, changemen
             elif not reussi:
                 print("! Relevé incomplet : je ne modifie aucun prix tout seul. Regarde les conseils et choisis.")
             else:
-                surs = [Changement(o, o["cible"]) for o in tableau()["offres"] if o["avis"] in ("baisser", "monter")]
+                surs = [Changement(o, o["cible"], True) for o in tableau()["offres"] if o["avis"] in ("baisser", "monter")]
                 print(f"{len(surs)} prix à modifier." if surs else "Aucun prix à modifier.")
                 reussi = not surs or modifier_prix(surs, automate, relais, pause, suivi)
     except KeyboardInterrupt:

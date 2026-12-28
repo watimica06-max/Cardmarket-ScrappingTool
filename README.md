@@ -108,7 +108,7 @@ A message already in the conversation is not sent again, and everything stops if
 
 ![My sales: suggested prices and safeguards](docs/images/en/ventes.png)
 
-An offer is compared with the same card, in the same language and in the same condition or better. You can exclude a card, give it a minimum price or correct the suggested price by hand. **Do everything, prices included**, under **Other actions**, unlocks after a first successful change.
+An offer is compared with the same card, in the same language and in the same condition or better. When changing a suggested price, the cockpit checks it again with the offers on screen; if the market has moved, it changes nothing and shows the new suggestion. You can exclude a card, give it a minimum price or correct the suggested price by hand. **Do everything, prices included**, under **Other actions**, unlocks after a first successful change.
 
 Cardmarket's Reverse box mixes several versions. If a comment mentions “holo”, “stamp” or “flocon”, an unticked offer remains the normal card, and you decide for each ticked offer: normal, holo, stamp or mirror Reverse.
 

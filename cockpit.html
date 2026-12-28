@@ -1165,7 +1165,9 @@ async function suivre() {
     if (fini && !r.reussi) $("#detail-journal").open = true;     // les lignes marquées d'un « ! » s'y trouvent
     enCours = r.en_cours;
     if (fini && r.genre === "panier") { dire(r.reussi ? t("Toutes les cartes sont dans ton panier Cardmarket.") : t("Certaines cartes n'ont pas été ajoutées : regarde le journal.")); await reprendreReleve(); }
-    else if (fini && TITRES[r.genre]) { dire(TITRES[r.genre][r.reussi ? 1 : 2] + "."); if (r.genre === "messages") await chargerMessages(); else if (r.genre === "envois") await chargerEnvois(); else if (ventes) await chargerVentes(); }
+    else if (fini && TITRES[r.genre]) { dire(TITRES[r.genre][r.reussi ? 1 : 2] + "."); if (r.genre === "messages") await chargerMessages(); else if (r.genre === "envois") await chargerEnvois(); else if (ventes) {
+      for (const a of r.genre === "prix" ? r.ajouts : []) if (a.resultat.startsWith("le marché a bougé")) choixS.delete(a.n);      // nouveau conseil : à toi de le revalider
+      await chargerVentes(); } }
     else if (fini) { dire(r.reussi ? t("Relevé terminé.") : t("Relevé arrêté ou incomplet : regarde le journal.")); await chargerEtat(); }
     if (change && ventes) { dessinerVentes(); dessinerPhotos(); }
     if (change && courrier) dessinerMessages();
