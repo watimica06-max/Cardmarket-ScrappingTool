@@ -1280,6 +1280,7 @@ def _conflit(vendeurs, base, essai, seuil):
     return {"cartes_en_plus": lister(apres, avant), "cartes_en_moins": lister(avant, apres),
             "deplacees": sum(apres[cle][0] != v for cle, (v, _) in avant.items() if cle in apres),
             "gain": round(essai.gain - base.gain, 2), "total": round(essai.total - base.total, 2), "colis": colis,
+            "colis_en_plus": [{"vendeur": v, "lignes": [decrire(x[:-1], x[-1]) for x in essai.contenu[v]]} for v in sorted(set(essai.contenu) - set(base.contenu))],
             "en_plus": sorted(set(essai.contenu) - set(base.contenu)), "en_moins": sorted(set(base.contenu) - set(essai.contenu) - set(vendeurs))}
 
 

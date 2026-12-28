@@ -1,5 +1,15 @@
 {
  "page": {
+  "Je regarde si les prix relevés pendant l'ajout changent quelque chose à tes colis…": "Checking whether the prices scanned while adding change anything in your parcels…",
+  "Déjà dans ton panier Cardmarket, à retirer toi-même si tu acceptes : {0}": "Already in your Cardmarket cart, to remove yourself if you accept: {0}",
+  "{0} depuis l'ajout au panier": "{0} since adding to the cart",
+  "Rien à changer dans tes colis": "Nothing to change in your parcels",
+  "D'après les prix relevés pendant l'ajout. Tes colis ne bougent pas tant que tu n'acceptes rien. Chaque montant suppose que les autres colis restent comme ils sont.": "Based on the prices scanned while adding. Your parcels do not move until you accept something. Each amount assumes the other parcels stay as they are.",
+  "J'ai refait le calcul avec les prix relevés pendant l'ajout : tes colis restent les meilleurs.": "I ran the calculation again with the prices scanned while adding: your parcels are still the best.",
+  "Prix changés dans tes colis ({0})": "Prices changed in your parcels ({0})",
+  "Nouveau colis possible chez {0} : {1} de gain": "New parcel possible at {0}: {1} gain",
+  "{0} en tout, dont {1} de port.": "{0} in total, including {1} shipping.",
+  "Non merci": "No thanks",
   "prix monté à {0}": "price up to {0}",
   "vendue ou modifiée": "sold or changed",
   "vendeur en vacances": "seller on vacation",
