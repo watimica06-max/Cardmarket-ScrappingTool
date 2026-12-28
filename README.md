@@ -15,6 +15,7 @@ It scans the offers for your Wants lists, works out the cheapest basket with shi
 **To buy**
 
 - **Parcels to buy**: the orders worth placing today, and a target price for the cards that can wait.
+- **Start from a card**: for a card you really want, every seller who has it, the cards from your lists to add so they absorb the shipping, and what the card then costs you.
 - **Basket for a list**: the cheapest way to buy the chosen cards, spread across sellers and shipping costs.
 - **Deals**: prices that break away from the market, and advice on the same seller's other cards.
 - **What's new**: what changed between two scans, and the price history of each card.

@@ -839,6 +839,19 @@ def _marche(config, reglages):
     return m
 
 
+def _filtre(config, reglages):
+    """permise(offre, clé) : l'offre respecte-t-elle les filtres, les prix maximum par carte et les refus de l'utilisateur ?"""
+    plafonds, refusees = dict(reglages.plafonds), {
+        (g["vendeur"], x["lien"].split("?")[0], x["etat"], x["reverse"], x["prix"]) for g in reglages.gardes for x in g.get("refusees", ())}
+    return lambda o, cle: not (
+        reglages.etats and o.etat not in reglages.etats or o.prix < reglages.prix_min
+        or reglages.reverses and o.reverse != (reglages.reverses == "seules")
+        or reglages.prix_max and o.prix > reglages.prix_max
+        or o.prix > plafonds.get(cle[0], o.prix)
+        or (o.vendeur, cle[0], o.etat, o.reverse, o.prix) in refusees
+        or config.sans_nouveaux and o.vendeur.lower() in NOUVEAUX_VENDEURS)
+
+
 def _reference(couts, reverse_exigee):
     """Valeur d'une carte à état égal, d'après [(vendeur, coût ramené à une PO, Reverse ?)] ; None sans trois vendeurs."""
     tous, normales = {}, {}
@@ -1043,6 +1056,101 @@ def chez(config, reglages, lien, vendeurs):
          "commentaire": o.commentaire, "verif": o.verif, "releve": o.releve} for o in m.groupes.get(cle, []) if o.vendeur.lower() in voulus]}
 
 
+def autour(config, reglages, lien, etats=()):
+    """
+    Un colis construit autour d'une carte voulue à tout prix. Pour chaque vendeur qui l'a : son prix, et les autres
+    cartes des listes à prendre avec elle pour amortir le port.
+      economie   d'une autre carte : ce qu'elle coûterait ailleurs à état égal, part de port comprise, moins son prix ici
+      revient    prix de la carte + la part du port que les autres cartes n'amortissent pas. C'est la différence entre le
+                 meilleur colis chez ce vendeur avec la carte, et sans elle : une bonne affaire qu'on prendrait de toute
+                 façon chez lui ne fait donc pas paraître la carte moins chère que son prix
+      seule      prix de la carte + port ajouté, sans rien d'autre
+    Le port ajouté tient compte du colis déjà gardé chez ce vendeur. etats : états acceptés pour la carte ; vide = tous.
+    """
+    m, permise = _marche(config, reglages), _filtre(config, reglages)
+    cle = lien.split("?")[0], bool(re.search(r"isReverseHolo=Y", lien, re.I))
+    # la carte peut quitter le colis où elle est déjà : on compare comme si elle n'était nulle part
+    figes = [{**g, "lignes": [x for x in g["lignes"] if x["lien"].split("?")[0] != cle[0]]} for g in reglages.gardes]
+    gardes, restantes = _colis_gardes(figes, m.cartes, m.offres, m.references, m.bonus, m.frais, m.quantites)
+    gardes = {c["nom"]: c for c in gardes if c["lignes"]}
+
+    def economie(o, c, valeur):
+        """Un exemplaire en moins bon état compte pour ce qu'il vaudrait dans cet état-ci."""
+        b = m.bonus[o.etat]
+        return min([valeur] + [(p.prix + m.part_de(p.vendeur)) * max(1.0, b / m.bonus[p.etat]) for p in m.groupes[c] if p.vendeur != o.vendeur]) - o.prix
+
+    options, trop_plein = defaultdict(list), set()                     # vendeur -> ses exemplaires : un meilleur état seulement s'il est plus cher
+    for o in m.groupes.get(cle, []):                                   # du moins cher au plus cher
+        garde = gardes.get(o.vendeur, {"lignes": (), "prix": 0.0})
+        nb = sum(x["quantite"] for x in garde["lignes"])
+        if (o.stock < 1 or etats and o.etat not in etats or cle[1] and not o.reverse or config.sans_nouveaux and o.vendeur.lower() in NOUVEAUX_VENDEURS
+                or any(m.bonus[p.etat] >= m.bonus[o.etat] for p in options[o.vendeur])):
+            continue
+        if frais_colis(m.frais, o.vendeur, nb + 1, garde["prix"] + o.prix):
+            options[o.vendeur].append(o)
+        else:
+            trop_plein.add(o.vendeur)
+    compagnes = defaultdict(list)                                      # vendeur -> [(offre, clé, valeur, économie)]
+    for c in m.noms:
+        if c[0] == cle[0] or m.references.get(c) is None or restantes[c] < 1:
+            continue
+        for o in m.groupes[c]:
+            if o.vendeur not in options or not options[o.vendeur] or o.stock < 1 or not permise(o, c):
+                continue
+            valeur = m.references[c] * m.bonus[o.etat]
+            eco = economie(o, c, valeur)
+            if eco >= max(0.01, o.prix * reglages.rabais / 100) - 1e-9 and _avis(o, m.groupes[c], valeur, m, reglages)[0] in ("affaire", "complement"):
+                compagnes[o.vendeur].append((o, c, valeur, eco))
+
+    resultat, seuls = [], replace(reglages, budget=0.0, colis_max=0, cartes_min=1, gain=0.0)
+
+    def resoudre(choix):
+        """Le meilleur colis de chaque vendeur, avec la carte choisie chez lui, ou sans elle si choix est vide."""
+        imposees, libres, quantites = [], [], {}
+        for v in choix or options:
+            if v in choix:
+                imposees.append(((choix[v], (v, cle), choix[v].prix, True), 1))
+                quantites[v, cle] = 1
+            deja = set()
+            for x in gardes.get(v, {"lignes": ()})["lignes"]:
+                imposees.append(((x["offre"], (v, x["cle"]), x["prix"], True), x["quantite"]))
+                quantites[v, x["cle"]] = quantites.get((v, x["cle"]), 0) + x["quantite"]
+                deja.add(id(x["offre"]))
+            for p, c, _, eco in compagnes[v]:
+                if id(p) not in deja:
+                    libres.append((p, (v, c), p.prix + eco, v not in choix))
+            for c in {c for _, c, *_ in compagnes[v]}:
+                quantites[v, c] = quantites.get((v, c), 0) + restantes[c]
+        fixes = {id(u[0]) for u, _ in imposees}
+        choisis = _choisir_colis([u for u, _ in imposees] + libres, quantites, m.frais, seuls, 30, [q for _, q in imposees])[0]
+        return {v: sorted(((p, c[1], x - p.prix, q) for p, c, x, _, q in l if id(p) not in fixes), key=lambda x: -x[2]) for v, l in choisis.items()}
+
+    def bilan(v, avec, o=None):
+        """(port ajouté, port ajouté - économies) du colis de ce vendeur, avec ces cartes en plus."""
+        garde, ajout = gardes.get(v, {"lignes": (), "prix": 0.0, "port": 0.0}), [(p.prix, q) for p, _, _, q in avec] + ([(o.prix, 1)] if o else [])
+        nb = sum(x["quantite"] for x in garde["lignes"]) + sum(q for _, q in ajout)
+        port = (frais_colis(m.frais, v, nb, garde["prix"] + sum(p * q for p, q in ajout))[0] if nb else 0.0) - garde["port"]
+        return port, port - sum(eco * q for _, _, eco, q in avec)
+
+    sans = resoudre({})
+    for tour in range(max(map(len, options.values()), default=0)):     # un calcul pour tous les vendeurs, chacun de son côté
+        choix = {v: l[tour] for v, l in options.items() if len(l) > tour}
+        choisis = resoudre(choix)
+        for v, o in choix.items():
+            garde, avec = gardes.get(v), choisis.get(v, [])
+            port, net = bilan(v, avec, o)
+            resultat.append({
+                "nom": v, "ventes": VENTES.get(v.lower(), ""), "nouveau": v.lower() in NOUVEAUX_VENDEURS, "pays": pays_vendeur(v), "tranches": tranches(m.frais, v),
+                "garde": {"nb": sum(x["quantite"] for x in garde["lignes"]), "prix": garde["prix"], "port": garde["port"]} if garde else None,
+                "carte": {**_ligne_colis(m.cartes, o, None, (m.references.get(cle) or 0) * m.bonus[o.etat], False, 1), "voulue": m.quantites[cle]},
+                "avec": [{**_ligne_colis(m.cartes, p, None, m.references[c] * m.bonus[p.etat], False, q), "voulue": m.quantites[c], "economie": round(eco, 2)} for p, c, eco, q in avec],
+                "seule": round(o.prix + bilan(v, [], o)[0], 2), "port": round(port, 2), "sans": round(min(0.0, bilan(v, sans.get(v, []))[1]), 2),
+                "revient": round(o.prix + min(net - min(0.0, bilan(v, sans.get(v, []))[1]), bilan(v, [], o)[0]), 2)})
+    resultat.sort(key=lambda c: (c["revient"], c["seule"]))
+    return {"vendeurs": resultat, "pleins": sorted(v for v in trop_plein if not options[v]),
+            "etats": [e for e in ETATS if any(o.etat == e for o in m.groupes.get(cle, []))]}
+
+
 def historique_carte(lien):
     """Le prix le plus bas de chaque état à chaque relevé de cette carte : {"dates": [...], "series": [{etat, reverse, prix: [...]}]}"""
     releves, offres = _lire_historique()
@@ -1072,23 +1180,13 @@ def colis(config, reglages, limite_s=30):
     m, historique = _marche(config, reglages), _lire_historique()
     cartes, offres, bonus, frais, part = m.cartes, m.offres, m.bonus, m.frais, m.part
     groupes, noms, quantites, references = m.groupes, m.noms, m.quantites, m.references
-    plafonds, refusees = dict(reglages.plafonds), {
-        (g["vendeur"], x["lien"].split("?")[0], x["etat"], x["reverse"], x["prix"]) for g in reglages.gardes for x in g.get("refusees", ())}
+    plafonds, permise = dict(reglages.plafonds), _filtre(config, reglages)
 
     avis = {}                                                          # (offre, clé) -> avis, le même à chaque calcul
     def avis_de(o, cle, valeur):
         if (id(o), cle) not in avis:
             avis[id(o), cle] = _avis(o, groupes[cle], valeur, m, reglages)[0]
         return avis[id(o), cle]
-
-    def permise(o, cle):
-        """L'offre respecte les filtres, les prix maximum par carte et les refus de l'utilisateur."""
-        return not (reglages.etats and o.etat not in reglages.etats or o.prix < reglages.prix_min
-                    or reglages.reverses and o.reverse != (reglages.reverses == "seules")
-                    or reglages.prix_max and o.prix > reglages.prix_max
-                    or o.prix > plafonds.get(cle[0], o.prix)
-                    or (o.vendeur, cle[0], o.etat, o.reverse, o.prix) in refusees
-                    or config.sans_nouveaux and o.vendeur.lower() in NOUVEAUX_VENDEURS)
 
     def resoudre(figes, limite):
         """Le meilleur choix autour des colis figés donnés. Des autres colis gardés, seules les cartes ajoutées à la main restent."""

@@ -18,6 +18,7 @@ Il relève les offres de tes listes Wants, calcule le panier le moins cher port 
 - **Colis à prendre** : les commandes qui valent le coup aujourd'hui, et un prix cible pour les cartes à attendre.
 - **Bonnes affaires** : les prix qui décrochent du marché, et un avis sur les autres cartes du même vendeur.
 - **Nouveautés** : ce qui a changé entre deux relevés, et l'historique des prix de chaque carte.
+- **Partir d'une carte** : pour une carte que tu veux absolument, chaque vendeur qui l'a, les cartes de tes listes à prendre avec elle pour amortir le port, et ce qu'elle te coûte alors.
 - **Un vendeur** : toutes ses offres pour les cartes de tes listes, leur place face aux autres vendeurs et le colis où se trouve chaque carte.
 - **Messages** : une demande de photo toute prête pour chaque carte « à vérifier », dans la langue du vendeur.
 - **Écartés** : les cartes, offres et vendeurs que tu as mis de côté, à annuler en un clic.

@@ -713,6 +713,11 @@ class Cockpit:
         noms = [str(v)[:100] for v in corps.get("vendeurs") or []][:500]
         return self._acheter(corps, lambda o, config, reglages: o.chez(config, reglages, str(corps.get("lien") or ""), noms))
 
+    def autour(self, corps):
+        """Le meilleur colis à construire autour d'une carte, chez chaque vendeur qui l'a."""
+        etats = [str(e) for e in corps.get("etats_carte") or []]
+        return self._acheter(corps, lambda o, config, reglages: o.autour(config, reglages, str(corps.get("lien") or ""), etats))
+
     def vacances(self, corps):
         """Oublie les vacances d'un vendeur : ses offres comptent de nouveau."""
         with self.ecriture:
@@ -908,7 +913,7 @@ class Requete(BaseHTTPRequestHandler):
                    "/api/messages/envoyer": c.envoyer_messages, "/api/releve/stop": c.arreter_releve,
                    "/api/releve/reprendre": c.reprendre,
                    "/api/releve/connecte": c.confirmer_connexion, "/api/parcourir": c.parcourir, "/api/panier": c.panier,
-                   "/api/affaires": c.affaires, "/api/colis": c.colis, "/api/vendeur": c.vendeur, "/api/chez": c.chez, "/api/vacances": c.vacances, "/api/nouveautes": c.nouveautes, "/api/historique": c.historique, "/api/correction": c.corriger,
+                   "/api/affaires": c.affaires, "/api/colis": c.colis, "/api/vendeur": c.vendeur, "/api/chez": c.chez, "/api/autour": c.autour, "/api/vacances": c.vacances, "/api/nouveautes": c.nouveautes, "/api/historique": c.historique, "/api/correction": c.corriger,
                    "/api/vendeurs": c.corriger_vendeur, "/api/frais": c.enregistrer_frais, "/api/quitter": self.quitter,
                    "/api/redemarrer": self.redemarrer, "/api/langue": c.choisir_langue, "/api/reglages": c.regler,
                    "/api/ports": c.ports, "/api/ports/charger": c.charger_ports}
