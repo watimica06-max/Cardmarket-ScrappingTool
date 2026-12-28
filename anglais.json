@@ -1083,6 +1083,7 @@
   "prix isolé ignoré : {0} à {1} €": "isolated price ignored: {0} at €{1}",
   "{0} offres cochées Reverse sont moins chères, dès {1} €": "{0} offers ticked Reverse are cheaper, from €{1}",
   "le moins cher est très en dessous du suivant": "the cheapest is far below the next one",
+  "trop belle pour servir de comparaison": "too good a condition to compare with",
   "une {0} est à {1} €": "a {0} is at €{1}",
   "une {0} se vend plus cher ({1} €)": "a {0} sells for more (€{1})",
   "prix plancher": "floor price",

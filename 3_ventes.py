@@ -65,7 +65,7 @@ SANS_HOLO = re.compile(r"\b(?:non|not|no|pas|sans)[\s-]*holo\w*", re.I)
 SANS_AUTRE = re.compile(r"\b(?:non|not|no|pas|sans)[\s-]*(?:rev(?:erse)?s?|stamp\w*)\b", re.I)
 HOLO_BRUIT = re.compile(r"\d+\s*\+?\s*holo\w*|\bholo\w*\s+cards?\b|\bcartes?\s+holo\w*"                                       # « 200+ holo cards available »
                         r"|\b(?:rayures?|rayée?s?|griffes?|scratch\w*|traces?)\s+(?:\w+\W+){0,3}holo\w*|\bholo\w*\s+(?:scratch|bleed|wear|ray)\w*", re.I)
-MOTS_VERSION = (("stamp", re.compile(r"\bstamp|\bflocon|\bsnowflake", re.I)), ("reverse", re.compile(r"\brev(?:erse)?s?\b", re.I)),
+MOTS_VERSION = (("stamp", re.compile(r"\bstamp|\bflocon|\bsnowflake", re.I)), ("reverse", re.compile(r"\brev(?:erse)?s?\b|\br[\s.-]?holo", re.I)),
                 ("holo", re.compile(r"\bholo(?:s|graphi\w*)?\b", re.I)))
 MOTIFS = ("brade", "version", "carte", "compter")          # pourquoi l'offre d'un autre ne compte pas ; « compter » : elle compte malgré son commentaire
 
@@ -407,6 +407,11 @@ def autre_version(o, x):
     return "oui" if autre == {"non holo"} and holo else ""
 
 
+def holo_cochee(o, x):
+    """L'offre x est cochée Reverse, mais son commentaire dit seulement « holo » : c'est la même holo ordinaire que la mienne."""
+    return x["reverse"] and not o["reverse"] and o["rarete"] == "Holo Rare" and version(x) == {"holo"} and version(o) != {"non holo"}
+
+
 def cle_offre(marche, x):
     """Désigne l'offre d'un autre vendeur. Le commentaire en fait partie : s'il change, l'offre compte de nouveau."""
     return "|".join([marche, x["vendeur"], x["etat"], "reverse" if x["reverse"] else "", x["commentaire"]])[:600]
@@ -416,7 +421,7 @@ def trier(o, offres, r, compte):
     """[(offre d'un autre, pourquoi elle ne compte pas ou "")] pour la même carte, tous états confondus, triées par prix."""
     ignores, chez_moi, tri = {v.lower() for v in r["ignores"]} | {compte.lower()}, lieux.lire()["pays"], []
     for x in offres:
-        if (x["moi"] or x["vendeur"].lower() in ignores or x["reverse"] != o["reverse"] or x["langue"] not in (o["langue"], "?")
+        if (x["moi"] or x["vendeur"].lower() in ignores or x["reverse"] != o["reverse"] and not (r["versions"] and holo_cochee(o, x)) or x["langue"] not in (o["langue"], "?")
                 or x["etat"] not in scrap.ETATS or bool(GRADEE.search(x["commentaire"])) != o["gradee"]
                 or r["pays"] and x["pays"] != chez_moi):
             continue
@@ -562,6 +567,10 @@ def conseil(o, m, r, compte):
             raisons.append(f"{len(autres)} offres cochées Reverse sont moins chères, dès {vise['prix']:.2f} €")
     if vise["etat"] != o["etat"]:
         raisons.append(f"une {vise['etat']} est à {vise['prix']:.2f} €")
+    # aucune offre aussi bon marché dans mon état ni juste au-dessus : le prix d'une carte bien plus belle n'est pas le mien, sauf si une moins belle se vend déjà plus cher
+    pires = resultat["dessous"]
+    if cible > mien and all(rang - scrap.ETATS.index(x["etat"]) >= 2 for x in [*utiles, vise] if x["prix"] <= vise["prix"]) and not (pires and cents(pires[0][1]) > mien):
+        return {**resultat, "avis": "ok", "cible": None, "raisons": [*raisons, "trop belle pour servir de comparaison"]}
     planchers = [cents(r["plancher"]), cents(r["planchers"].get(o["cle"], 0)), cents(PRIX_IMAGE) if o["scan"] else 0]
     if cible < max(planchers):
         cible = max(planchers)
