@@ -1388,11 +1388,19 @@ function accepterConflit(c) {
   gardes = gardes.map(g => nouveaux.has(g.vendeur) ? {...g, lignes: nouveaux.get(g.vendeur).map(l => ligneGardee({...l, manuel: g.lignes.some(a => a.manuel && memeLigne(a, l))})), refus: []} : g).filter(g => g.lignes.length);
   c.accepte = true; dire(t("Proposition retenue. Relance le calcul pour mettre les colis à jour.")); return noterGardes();
 }
+/* Retire une carte d'un colis gardé, ou la passe dans un autre colis, qui devient gardé. */
+function sortirDuColis(c, k, x, vers) {
+  if (cleCalcul() !== cleResColis) throw new Error(t("Tes choix ont changé depuis : relance le calcul avant d'accepter cette proposition."));
+  c.accepte = true;
+  gardes = gardes.map(g => g.vendeur === k.vendeur ? {...g, lignes: g.lignes.filter(l => !memeLigne(l, x)), refus: [], refusees: [...(g.refusees || []), ...(vers ? [] : [ligneGardee(x)])]} : g).filter(g => g.lignes.length);
+  if (vers) return ajouterAuColis(vers.vendeur, {...vers, voulue: 1});
+  dire(t`${x.carte} retirée du colis de ${k.vendeur}. Relance le calcul pour mettre les colis à jour.`); return noterGardes();
+}
 function blocConflits() {
   const ouverts = conflitsOuverts(), refuses = (resColis.conflits || []).filter(c => conflitValable(c) && conflitRefuse(c)), perime = cleCalcul() !== cleResColis;
   const offre = x => `${x.etat}${x.reverse ? " Reverse" : ""} ${euros(x.prix)}`, combien = x => x.quantite > 1 ? `${x.quantite} × ` : "";
-  const conflit = c => h("div", {className: "conflit"},
-    h("h4", {}, t`${c.colis.map(k => k.vendeur).join(", ")} : ${euros(c.gain)} de gain en plus si tu changes`),
+  const proposition = (c, seule) => [
+    !seule ? "" : h("h4", {}, t`${c.colis.map(k => k.vendeur).join(", ")} : ${euros(c.gain)} de gain en plus si tu changes`),
     h("ul", {},
       c.colis.flatMap(k => [
         ...k.quitte.map(x => h("li", {}, !x.vers ? t`${combien(x)}${x.carte} (${offre(x)}) sort du colis de ${k.vendeur} et n'est plus achetée`
@@ -1406,8 +1414,24 @@ function blocConflits() {
       c.en_plus.length ? h("li", {}, t`Nouveau colis chez ${c.en_plus.join(", ")}`) : "",
       c.en_moins.length ? h("li", {}, t`Plus de colis chez ${c.en_moins.join(", ")}`) : ""),
     h("p", {className: "doux petit"}, Math.abs(c.total) < 0.005 ? t("Tu paierais autant au total, port compris.") : c.total > 0 ? t`Tu paierais ${euros(c.total)} de plus au total, port compris.` : t`Tu paierais ${euros(-c.total)} de moins au total, port compris.`),
-    h("div", {className: "rang"}, h("button", {onclick: tenter(() => refuserConflit(c, true))}, t("Garder mon choix")),
-      h("button", {disabled: perime, onclick: tenter(() => accepterConflit(c))}, t("Prendre la proposition"))));
+    h("div", {className: "rang"}, seule ? h("button", {onclick: tenter(() => refuserConflit(c, true))}, t("Garder mon choix")) : "",
+      h("button", {disabled: perime, onclick: tenter(() => accepterConflit(c))}, t("Prendre la proposition")))];
+  /* Le colis dépasse d'une carte la tranche de port d'en dessous : tu choisis celle qui sort, où elle va, ou tu acceptes le port. */
+  const tranche = (c, k, p) => {
+    const seul = c.colis.length === 1 && k.quitte.length === 1 && !k.quitte[0].vers && !k.ajoute.length && !c.cartes_en_plus.length && !c.cartes_en_moins.length && !c.deplacees && !c.en_plus.length && !c.en_moins.length;
+    const conseillee = x => seul && memeLigne(x, k.quitte[0]) && x.prix === k.quitte[0].prix, ordre = x => conseillee(x) ? 1e6 : x.ailleurs ? 1e3 + x.ailleurs.economie : x.economie;
+    const aussi = x => `${offre(x)}${x.port > 0.005 ? t` + ${euros(x.port)} de port` : ""}`;
+    return [h("h4", {}, t`${k.vendeur} : la ${rangTexte(p.nb)} carte fait passer le port de ${euros(p.dessous)} à ${euros(p.port)}`),
+      h("p", {}, t`Retire une carte au choix pour revenir à ${euros(p.dessous)}, ou accepte les ${euros(p.port - p.dessous)} de plus.`),
+      h("div", {className: "defile"}, h("table", {className: "sorties"}, entete([t("Carte du colis"), t("Si tu la retires"), t("Si tu la passes dans un autre colis")]), h("tbody", {}, [...p.sorties].sort((a, b) => ordre(b) - ordre(a)).map(x => h("tr", {},
+        h("td", {}, lien(x.lien, x.carte), ` ${offre(x)}`, conseillee(x) ? h("span", {className: "puce", style: "margin-left:.4rem", title: t("Celle que le calcul retirerait : sa valeur estimée est la plus faible face à ce qu'elle coûte")}, t("conseillée")) : ""),
+        h("td", {}, h("button", {className: "petit", disabled: perime, "aria-label": t`Retirer ${x.carte} du colis de ${k.vendeur}`, onclick: tenter(() => sortirDuColis(c, k, x))}, t("Retirer")), h("div", {className: "doux petit"}, t`tu paies ${euros(x.economie)} de moins`)),
+        h("td", {}, x.ailleurs ? [h("button", {className: "petit", disabled: perime, onclick: tenter(() => sortirDuColis(c, k, x, x.ailleurs))}, t`Passer chez ${x.ailleurs.vendeur}`), h("div", {className: "doux petit"}, `${aussi(x.ailleurs)}, `, t`tu paies ${euros(x.ailleurs.economie)} de moins`)] : h("span", {className: "doux petit"}, "–"))))))),
+      p.sorties.some(x => x.ailleurs) ? "" : h("p", {className: "doux petit"}, t("Aucune de ces cartes n'est dans un autre de tes colis, en aussi bon état et pour moins cher au total.")),
+      h("div", {className: "rang", style: "margin-top:.5rem"}, h("button", {onclick: tenter(() => refuserConflit(c, true))}, t`Accepter les ${euros(p.port - p.dessous)} de port en plus`)),
+      seul ? "" : h("details", {style: "margin-top:.6rem"}, h("summary", {}, t`Autre solution trouvée par le calcul : ${euros(c.gain)} de gain en plus`), proposition(c, false))].flat();
+  };
+  const conflit = c => { const k = c.colis.length === 1 && c.colis[0]; return h("div", {className: "conflit"}, k && k.palier ? tranche(c, k, k.palier) : proposition(c, true)); };
   if (!ouverts.length && !refuses.length && resColis.conflits_complets !== false) return "";
   return h("section", {className: "bloc", id: "conflits"},
     ouverts.length ? [h("h3", {style: "margin-bottom:.8rem"}, ouverts.length > 1 ? t`${ouverts.length} colis gardés à trancher` : t("Un colis gardé à trancher")),

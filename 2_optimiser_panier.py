@@ -1115,6 +1115,42 @@ def colis(config, reglages, limite_s=30):
     gardes, restantes, utiles, depense, choisis, envois, optimal = (
         base.gardes, base.restantes, base.utiles, base.depense, base.choisis, base.envois, base.optimal)
     conflits, conflits_complets = _conflits(reglages.gardes, base, resoudre)
+
+    def ailleurs(x, vendeur, economie):
+        """Où prendre cette carte dans un autre de mes colis, en aussi bon état, en payant moins au total ; None si nulle part."""
+        trouvees = []
+        for o in groupes[x["cle"]] if quantites[x["cle"]] == 1 else ():
+            colis = base.contenu.get(o.vendeur)
+            if (not colis or o.vendeur == vendeur or o.stock < 1 or not permise(o, x["cle"]) or x["reverse"] and not o.reverse
+                    or ETATS.index(o.etat) > ETATS.index(x["etat"])):
+                continue
+            nb, prix = sum(y[-1] for y in colis), sum(y[-2] * y[-1] for y in colis)
+            avant, apres = frais_colis(frais, o.vendeur, nb, prix), frais_colis(frais, o.vendeur, nb + 1, prix + o.prix)
+            if avant and apres:
+                port = apres[0] - avant[0]
+                trouvees.append({"vendeur": o.vendeur, "carte": x["carte"], "lien": cartes[o.carte].lien, "etat": o.etat, "langue": o.langue, "reverse": o.reverse,
+                                 "prix": o.prix, "port": round(port, 2), "economie": round(economie - o.prix - port, 2)})
+        mieux = max(trouvees, key=lambda a: a["economie"], default=None)
+        return mieux if mieux and mieux["economie"] > 0.005 else None
+
+    def palier(vendeur):
+        """Ce colis gardé a-t-il une carte de trop pour le port d'en dessous ? Si oui, ce que donne la sortie de chacune ; sinon None."""
+        c = next(g for g in gardes if g["nom"] == vendeur)
+        nb, prix = sum(x["quantite"] for x in c["lignes"]), sum(x["quantite"] * x["prix"] for x in c["lignes"])
+        dessous = frais_colis(frais, vendeur, nb - 1, prix) if nb > 1 else None
+        if not dessous or dessous[0] > c["port"] - 0.005:
+            return None
+        sorties = []
+        for x in c["lignes"]:
+            if x["quantite"] == 1:
+                economie = x["prix"] + c["port"] - frais_colis(frais, vendeur, nb - 1, prix - x["prix"])[0]
+                sorties.append({**{k: x[k] for k in ("carte", "lien", "etat", "langue", "reverse", "prix", "quantite")},
+                                "economie": round(economie, 2), "ailleurs": ailleurs(x, vendeur, economie)})
+        return {"nb": nb, "port": c["port"], "dessous": dessous[0], "sorties": sorties}
+
+    for c in conflits:
+        for k in c["colis"]:
+            k["palier"] = palier(k["vendeur"])
     resultat = []
     for vendeur, lignes in choisis.items():
         envoi, port = envois[vendeur]
