@@ -742,7 +742,7 @@ class Cockpit:
             raise Erreur("Correction inconnue.")
         with self.ecriture:
             try:
-                return {"corrections": optimiseur.corriger(*textes, bool(corps.get("reverse")), prix, avis)}
+                return {"corrections": optimiseur.corriger(*textes, bool(corps.get("reverse")), prix, avis, str(corps.get("annonce") or ""))}
             except PermissionError:
                 raise Erreur("corrections.json est utilisé par un autre programme : réessaie.")
             except SystemExit as e:

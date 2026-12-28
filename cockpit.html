@@ -1211,12 +1211,12 @@ const boutonAVerifier = (vendeur, x) => h("button", {"aria-pressed": String(doit
 /* court : sans « Écarter », quand un bouton le fait déjà juste à côté. */
 function menuCorriger(x, court) {
   const choix = [["", x.verif ? t("Corrigée…") : t("Corriger…")], ...(court ? [] : [["averifier", doitVerifier(x.vendeur, x) ? t("Ne plus marquer « à vérifier »") : t("Marquer « à vérifier »")], ["ecarter", t("Écarter : abîmée ou pas conforme")]]),
-    ...ETATS_CARTE.filter(e => e !== x.etat).map(e => [e, t`C'est plutôt une ${e}`]), ["ok", t("Vérifiée : l'état est bon")], ...(x.verif ? [["annuler", t("Annuler la correction")]] : [])];
+    ...ETATS_CARTE.filter(e => e !== x.etat).map(e => [e, t`C'est plutôt une ${e}`]), ["ok", t("Vérifiée : l'état est bon")], ...(x.verif && correctionDe(x.vendeur, x) ? [["annuler", t("Annuler la correction")]] : [])];
   return h("select", {className: "petit corriger", "aria-label": t`Corriger ${x.nom} chez ${x.vendeur}`, title: t("Après une photo ou un message du vendeur. La correction reste, même après un nouveau relevé"),
     onchange: tenter(async e => { const avis = e.target.value; e.target.value = ""; if (avis === "averifier") marquerAVerifier(x.vendeur, x); else if (avis) await corriger(x, avis === "annuler" ? "" : avis); })}, choix.map(([v, t]) => h("option", {value: v}, t)));
 }
 async function corriger(x, avis) {
-  corrections = (await api("correction", {vendeur: x.vendeur, nom: x.nom, lien: x.lien, etat: x.etat, langue: x.langue, reverse: x.reverse, prix: x.prix, avis})).corrections;
+  corrections = (await api("correction", {vendeur: x.vendeur, nom: x.nom, lien: x.lien, etat: x.etat, langue: x.langue, reverse: x.reverse, prix: x.prix, avis, annonce: x.verif})).corrections;
   dire(avis ? t`${x.nom} chez ${x.vendeur} : ${TEXTE_AVIS(avis)}.` : t("Correction annulée."));
   if (avis) noterAVerifier(x.vendeur, x, false);
   revision++; resultats = {};

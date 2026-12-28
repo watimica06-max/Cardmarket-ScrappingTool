@@ -147,16 +147,17 @@ DEFAUTS = re.compile(r"""\b(destroy\w*|detruit\w*|damage\w*|abime\w*|dechir\w*|t
     |fold\w*|cornee?s?|ecornee?s?|trouee?s?|trous?|scotch\w*|taches?|tachee?s?|stain\w*|ecrit|ecriture|written|writing|stylo|feutre
     |water\s*damage\w*|degats?|humidite|gondole\w*|warped|decollee?s?|delamin\w*|peel\w*|brulee?s?|burn\w*|ray(?:ee?s?|ures?)|scratch\w*
     |arrachee?s?|manque\s+un)\b""", re.X)
+ENCRE = re.compile(r"\b(ink|inked|encre)\b")       # traces d'encre : la carte reste achetable, mais compte comme une PO
 NEGATION = re.compile(r"\b(pas|aucune?|sans|no|not|ni|jamais|without|sous)\b(\W+\w+){0,2}\W*$")      # « sous pli » : l'enveloppe
 
 
-def defauts(commentaire):
-    """Mots du commentaire qui annoncent une carte abîmée, tels que le vendeur les a écrits."""
+def defauts(commentaire, motif=DEFAUTS):
+    """Mots du commentaire qui annoncent une carte abîmée, tels que le vendeur les a écrits. motif : DEFAUTS ou ENCRE."""
     simple = "".join(unicodedata.normalize("NFD", c)[0] for c in commentaire).lower()
     if len(simple) != len(commentaire):        # caractère qui change de longueur en minuscule : très rare
         commentaire = simple
     trouves = []
-    for m in DEFAUTS.finditer(simple):
+    for m in motif.finditer(simple):
         avant = re.split(r"[,;.!()\[\]/+]|\b(?:mais|but)\b", simple[:m.start()])[-1]
         if not NEGATION.search(avant):
             trouves.append(commentaire[m.start():m.end()].lower())
@@ -201,11 +202,13 @@ def etat_annonce(corrections, vendeur, lien, etat, langue, reverse, prix):
     return c["etat"] if c else etat
 
 
-def corriger(vendeur, nom, lien, etat, langue, reverse, prix, avis):
-    """Enregistre une correction ; avis vide pour l'annuler. etat : celui affiché dans le cockpit."""
+def corriger(vendeur, nom, lien, etat, langue, reverse, prix, avis, annonce=""):
+    """Enregistre une correction ; avis vide pour l'annuler. etat : celui affiché dans le cockpit ; annonce : celui du vendeur, s'il est connu."""
     corrections = lire_corrections()
-    etat = etat_annonce(corrections, vendeur, lien, etat, langue, reverse, prix)
+    etat = annonce if annonce in ETATS else etat_annonce(corrections, vendeur, lien, etat, langue, reverse, prix)
     ancienne = trouver_correction(corrections, vendeur, lien, etat, langue, reverse, prix)
+    if avis == etat and not ancienne:          # état baissé d'après le commentaire (encre), que l'utilisateur rétablit
+        avis = "ok"
     if ancienne and (not avis or abs(ancienne["prix"] - prix) < 0.005):
         corrections.remove(ancienne)
     if avis and avis != etat:
@@ -274,8 +277,13 @@ def lire_listings():
                     continue
                 if c:
                     etat, verif = (etat, "ok") if c["avis"] == "ok" else (c["avis"], etat)
+            commentaire = o.get("Commentaire", "")
+            if not verif and etat != "PO" and defauts(commentaire, ENCRE) and not defauts(commentaire):
+                if not accepte(lien, "PO"):
+                    continue
+                etat, verif = "PO", etat
             offres.append(Offre(i, o["Vendeur"], etat, o["Langue"], o["Reverse"] == "oui", prix, int(o["Stock"] or 1), o["Relevé le"],
-                                o.get("Commentaire", ""), verif))
+                                commentaire, verif))
     alertes += [f"{n} offre(s) sans frais de port connus ({lieux.PAYS.get(p, (0, p))[1]}) : charge les tarifs dans « Vendeurs et port »"
                 for p, n in sans_tarif.most_common()]
     return cartes, offres, alertes
