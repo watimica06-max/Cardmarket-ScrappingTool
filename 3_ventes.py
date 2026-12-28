@@ -78,7 +78,8 @@ DEPART = {
     "prix_min": 0, "prix_max": 0,              # cartes à aligner, d'après leur prix actuel ; 0 = pas de limite
     "etats": [], "langues": [], "extensions": [], "raretes": [], "reverses": "",
     "gradees": False,          # aligner aussi les cartes gradées
-    "exclus": {},              # {clé de l'offre: nom}
+    "exclus": {},              # {clé de l'offre: nom} : laissées de côté à la main
+    "inclus": {},              # {clé de l'offre: nom} : alignées à la main, malgré les filtres ou une note
     "planchers": {},           # {clé de l'offre: prix minimum}
     "ignores": [],             # vendeurs dont le prix ne compte pas
     "versions": True,          # ne pas compter une offre dont le commentaire annonce une autre version que la mienne
@@ -130,7 +131,7 @@ def enregistrer_reglages(recus):
             r[k] = v if v in ("baisse", "hausse") else ""
         elif k == "reverses":
             r[k] = v if v in ("sans", "seules") else ""
-        elif k == "exclus":
+        elif k in ("exclus", "inclus"):
             r[k] = {str(c)[:300]: str(n)[:200] for c, n in v.items()}
         elif k == "planchers":
             r[k] = {str(c)[:300]: round(max(PRIX_SITE, float(p)), 2) for c, p in v.items() if p and math.isfinite(float(p))}
@@ -351,9 +352,9 @@ def relever_stock(automate, relais, pause):
 def dans_le_choix(o, r):
     """"" si cette offre est à aligner avec ces réglages, sinon la raison."""
     if o["cle"] in r["exclus"]:
-        return "exclue"
-    if o["special"]:
-        return "signée, altérée ou 1re édition"
+        return "laissée de côté par toi"
+    if o["cle"] in r["inclus"]:
+        return ""
     if o["gradee"] and not r["gradees"]:
         return "gradée"
     if o["prix"] < r["prix_min"] or r["prix_max"] and o["prix"] > r["prix_max"]:
@@ -412,7 +413,7 @@ def trier(o, offres, r, compte):
     ignores, chez_moi, tri = {v.lower() for v in r["ignores"]} | {compte.lower()}, lieux.lire()["pays"], []
     for x in offres:
         if (x["moi"] or x["vendeur"].lower() in ignores or x["reverse"] != o["reverse"] or x["langue"] not in (o["langue"], "?")
-                or x["etat"] not in scrap.ETATS or x["special"] or bool(GRADEE.search(x["commentaire"])) != o["gradee"]
+                or x["etat"] not in scrap.ETATS or bool(GRADEE.search(x["commentaire"])) != o["gradee"]
                 or r["pays"] and x["pays"] != chez_moi):
             continue
         choix = r["ecartees"].get(cle_offre(o["marche"], x), {})
@@ -421,6 +422,8 @@ def trier(o, offres, r, compte):
             motif = ""                         # il a remonté son prix : l'offre compte de nouveau
         if not motif and r["versions"] and autre_version(o, x) == "oui":
             motif = "commentaire"
+        if not motif and x["special"] and not o["special"]:
+            motif = "special"                  # une GD altérée se vend moins cher qu'une LP : ce n'est pas le prix d'une GD
         tri.append((x, "" if motif == "compter" else motif or ("defaut" if defauts(x["commentaire"]) else "")))
     return sorted(tri, key=lambda t: t[0]["prix"])
 
@@ -494,6 +497,14 @@ def relever_marche(automate, relais, pause, tout):
 # ---------------------------------------------------------------- prix conseillé
 
 def conseiller(o, m, r, compte):
+    """Le prix conseillé pour mon offre. Signée, altérée ou 1re édition : toujours à vérifier, car son prix se juge à part."""
+    c = conseil(o, m, r, compte)
+    if not o["special"] or c["avis"] == "inconnu":
+        return c
+    return {**c, "avis": "verifier", "raisons": ["signée, altérée ou 1re édition : prix à juger toi-même", *c["raisons"]]}
+
+
+def conseil(o, m, r, compte):
     """
     Le prix conseillé pour mon offre o, d'après le marché m de sa carte. Renvoie {avis, cible, raisons, place, rivaux}.
     avis : baisser, monter, ok, verifier (à décider toi-même), seul (personne à qui se comparer), inconnu (marché pas lu).
@@ -555,7 +566,7 @@ def conseiller(o, m, r, compte):
     if gros and ecart > 0 and len(utiles) < 2:
         doutes.append("un seul vendeur pour comparer")
     dessous = resultat["dessous"]
-    if ecart < 0 and dessous and cents(dessous[0][1]) - cible >= max(cents(ECART_ISOLE), cents(r["seuil"])):
+    if ecart < 0 and dessous and not o["special"] and cents(dessous[0][1]) - cible >= max(cents(ECART_ISOLE), cents(r["seuil"])):
         doutes.append(f"une {dessous[0][0]} se vend plus cher ({dessous[0][1]:.2f} €)")
     if ecart < 0 and "stamp" in version(o) and not version(vise) and not o["extension"].startswith("EX ") and not r["ecartees"].get(cle_offre(o["marche"], vise)):
         doutes.append("le concurrent visé ne dit pas si sa carte est une stamp")
@@ -629,7 +640,7 @@ def mes_lignes(jetons):
 def semblables(jetons, o, prix):
     """Numéros des boutons « Edit » de mes offres identiques à o, à ce prix."""
     return [n for n, x in mes_lignes(jetons) if x["etat"] == o["etat"] and x["langue"] == o["langue"] and x["reverse"] == o["reverse"]
-            and x["stock"] == o["quantite"] and x["commentaire"] == scrap.propre(o["commentaire"]) and abs(x["prix"] - prix) < 0.005]
+            and x["stock"] == o["quantite"] and x["commentaire"] == scrap.propre(o["commentaire"]) and x["special"] == o["special"] and abs(x["prix"] - prix) < 0.005]
 
 
 def changer(automate, page, c, pause, essai):
