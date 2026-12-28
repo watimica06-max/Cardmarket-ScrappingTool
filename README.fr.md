@@ -25,6 +25,7 @@ Il relève les offres de tes listes Wants, calcule le panier le moins cher port 
 **Pour vendre**
 
 - **Mes ventes** : compare chacune de tes offres au marché, conseille un prix et le modifie sur le site.
+- **Photos** : repère tes offres chères sans photo et prépare l'image à ajouter, recto et verso côte à côte.
 
 **Pour régler**
 

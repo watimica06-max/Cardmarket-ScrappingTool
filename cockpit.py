@@ -468,6 +468,25 @@ class Cockpit:
                 raise Erreur("Réglage illisible.")
         return self.tableau_ventes()
 
+    def preparer_photo(self, corps):
+        with self.ecriture:
+            try:
+                return {"photo": ventes.preparer_photo(corps["n"], corps["date"], corps["image"])}
+            except (KeyError, TypeError, ValueError) as e:
+                raise Erreur(str(e) if type(e) is ValueError else "Demande illisible.")
+            except OSError:
+                raise Erreur("La photo n'a pas pu être enregistrée : vérifie la place sur le disque, puis réessaie.")
+
+    def noter_photo(self, corps):
+        with self.ecriture:
+            if self.releve.en_cours:
+                raise Erreur("Attends la fin du travail en cours.")
+            try:
+                ventes.noter_photo(corps["n"], corps["date"])
+            except (KeyError, TypeError, ValueError) as e:
+                raise Erreur(str(e) if type(e) is ValueError else "Demande illisible.")
+        return {"ok": True}
+
     def lancer_ventes(self, corps):
         """Relève mes offres et leur marché, ou modifie les prix choisis dans la page."""
         if sys.platform != "win32":
@@ -790,6 +809,11 @@ class Requete(BaseHTTPRequestHandler):
             if chemin == "/relais/suivante" and cible.startswith("https://www.cardmarket.com/"):
                 return self.envoyer(302, b"", "text/html; charset=utf-8", cible)
             return self.envoyer(200, (PAGE_RELAIS % (scrap.TITRE_RELAIS, *map(traduire, TEXTES_RELAIS))).encode("utf-8"), "text/html; charset=utf-8")
+        if re.fullmatch(r"/photos/[\w-]+\.jpg", chemin, re.A):
+            try:
+                return self.envoyer(200, (ventes.PHOTOS / chemin.rsplit("/", 1)[1]).read_bytes(), "image/jpeg")
+            except OSError:
+                return self.envoyer(404, {"erreur": "Page inconnue."})
         if chemin == "/api/ping":
             return self.traiter(lambda: {"cockpit": str(RACINE), "version": VERSION})
         if chemin == "/api/releve":
@@ -813,6 +837,7 @@ class Requete(BaseHTTPRequestHandler):
         c = self.cockpit
         actions = {"/api/listes": c.ajouter_liste, "/api/liste": c.modifier_liste, "/api/releve": c.lancer_releve,
                    "/api/remplir": c.remplir_panier, "/api/ventes/lancer": c.lancer_ventes, "/api/ventes/reglages": c.regler_ventes,
+                   "/api/photos/preparer": c.preparer_photo, "/api/photos/noter": c.noter_photo,
                    "/api/messages": c.tableau_messages, "/api/messages/regler": c.regler_messages, "/api/messages/noter": c.noter_messages,
                    "/api/messages/envoyer": c.envoyer_messages, "/api/releve/stop": c.arreter_releve,
                    "/api/releve/reprendre": c.reprendre,

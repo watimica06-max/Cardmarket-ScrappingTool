@@ -129,6 +129,9 @@ summary{cursor:pointer;min-height:28px}
 tr.planb td{border-top-style:dashed}tr.planb td.carte{padding-left:1.2rem}
 select.corriger{max-width:9.5rem;padding:.2rem .5rem;min-height:36px;border-color:var(--bord)}.actions select.corriger{max-width:none;min-height:44px;padding:.4rem .8rem;font-weight:600}
 .mot{font-style:italic;overflow-wrap:anywhere}
+.photo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:1rem 1.5rem;align-items:center}.depots{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}.depot{position:relative;display:grid;gap:.2rem;place-content:center;text-align:center;min-height:84px;padding:.7rem;border:2px dashed var(--bord);border-radius:10px;cursor:pointer}
+.depot input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.depot.survol,.depot:hover:not(.bloquee){border-color:var(--accent)}.depot:focus-within{outline:3px solid var(--accent);outline-offset:2px}.depot.bloquee{opacity:.55}.prete{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:1rem;align-items:center}.prete img{display:block;height:150px;max-width:100%;object-fit:contain;border-radius:6px}
+@media(max-width:700px){.photo{grid-template-columns:minmax(0,1fr)}}
 td.face{border-top:0;padding-top:0}[data-foyer^=face]{text-align:left}td.face ul{list-style:none;margin:.4rem 0 0;padding:0}td.face li{display:grid;grid-template-columns:6.5rem minmax(0,15rem) auto;justify-content:start;gap:.8rem;align-items:center;padding:.4rem 0;border-top:1px solid var(--trait)}td.face li.hors>:not(:last-child){opacity:.55}
 @media(max-width:700px){td.face li{grid-template-columns:6.5rem minmax(0,1fr)}td.face li>:last-child{grid-column:1/-1}}
 .colis{border-top:1px solid var(--trait);padding:.6rem 0}.colis ul{list-style:none;margin:.3rem 0 0;padding:0}
@@ -156,6 +159,7 @@ td.face{border-top:0;padding-top:0}[data-foyer^=face]{text-align:left}td.face ul
     <button data-vue="ecartes">Écartés</button>
     <span>Vendre</span>
     <button data-vue="ventes">Mes ventes</button>
+    <button data-vue="photos">Photos</button>
     <span>Données</span>
     <button data-vue="releve">Listes et relevé</button>
     <button data-vue="vendeurs">Vendeurs et port</button>
@@ -364,6 +368,17 @@ td.face{border-top:0;padding-top:0}[data-foyer^=face]{text-align:left}td.face ul
   </div>
 </section>
 
+<section id="vue-photos" hidden>
+  <div class="entete"><h1 id="h-photos">Photos</h1><div class="rang"><span id="ph-info" class="doux" role="status"></span><button data-ventes="stock">Relire mes offres</button></div></div>
+  <div class="rang"><label>Cartes à partir de (€) <input type="number" id="ph-prix" min="1" step="1" style="width:6rem"></label>
+    <input type="search" id="ph-texte" placeholder="Carte ou extension" aria-label="Filtrer par carte ou extension"></div>
+  <details class="bloc" id="ph-aide"><summary><strong>Comment ajouter une photo</strong></summary><ol style="margin:.8rem 0 0;padding-left:1.3rem">
+    <li>Dépose le recto, et le verso si tu veux. Cardmarket n'accepte qu'une image par offre : le cockpit les met côte à côte, réduit leur poids et retire les données cachées, comme le lieu de la prise de vue.</li>
+    <li>Clique sur « Copier le chemin et ouvrir la carte ». Sur Cardmarket, clique sur le crayon de ton offre, puis sur « Choose file ».</li>
+    <li>Dans la fenêtre qui s'ouvre, colle le chemin avec Ctrl+V, puis appuie sur Entrée. Clique sur « Edit article ».</li>
+    <li>Reviens ici et clique sur « Photo ajoutée ». La prochaine lecture de tes offres le confirmera.</li></ol></details>
+  <div id="zone-photos" class="pile"></div>
+</section>
 <section id="vue-ventes" hidden>
   <div class="entete"><h1 id="h-ventes">Mes ventes</h1><div class="rang"><span id="s-info" class="doux" role="status"></span>
     <button class="fort" data-ventes="maj">Mettre à jour</button>
@@ -660,7 +675,7 @@ function ouvrirVendeur(nom) {
 }
 const nomVendeur = (nom, texte = nom) => h("button", {type: "button", className: "vendeur", title: t`Toutes les cartes de tes listes chez ${nom}`, onclick: () => ouvrirVendeur(nom)}, texte);
 const surCardmarket = nom => lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(nom)}/Offers/Singles`, "Cardmarket");
-const vues = {colis: () => montrerColis(), panier: () => montrerPanier(), nouveautes: () => montrerNouveautes(), affaires: () => montrerAffaires(), vendeur: () => montrerFiche(), messages: () => montrerMessages(), ecartes: () => montrerEcartes(), releve: null, ventes: () => chargerVentes(), vendeurs: () => chargerVendeurs(), frais: () => chargerFrais(), reglages: () => dessinerReglages()};
+const vues = {colis: () => montrerColis(), panier: () => montrerPanier(), nouveautes: () => montrerNouveautes(), affaires: () => montrerAffaires(), vendeur: () => montrerFiche(), messages: () => montrerMessages(), ecartes: () => montrerEcartes(), releve: null, ventes: () => chargerVentes(), photos: () => chargerVentes(), vendeurs: () => chargerVendeurs(), frais: () => chargerFrais(), reglages: () => dessinerReglages()};
 /* « Précédent » et « Suivant » du navigateur passent d'un écran à l'autre : chaque écran est une étape de l'historique. */
 history.scrollRestoration = "manual";
 function aller(vue, nouvelle = true) {
@@ -1010,7 +1025,7 @@ const TITRES = {ventes: [t("Lecture de tes ventes"), t("Ventes à jour"), t("Lec
 let lues = 0, enCours = false, sonde, travail = null;       // travail : dernier état reçu du relevé ou de l'ajout
 function montrerSuivi() {
   const vue = Object.keys(vues).find(v => !$("#vue-" + v).hidden);
-  $("#suivi-releve").hidden = !travail || !travail.n && !travail.en_cours || !({panier: ["panier", "colis", "affaires"], ventes: ["ventes"], prix: ["ventes"], messages: ["messages"]}[travail.genre] || ["releve"]).includes(vue);
+  $("#suivi-releve").hidden = !travail || !travail.n && !travail.en_cours || !({panier: ["panier", "colis", "affaires"], ventes: ["ventes", "photos"], prix: ["ventes"], messages: ["messages"]}[travail.genre] || ["releve"]).includes(vue);
 }
 /* Coche les cartes que le site a confirmées, une seule fois : tu peux ensuite les décocher. */
 function noterAjouts(r) {
@@ -1078,7 +1093,7 @@ async function suivre() {
     if (fini && r.genre === "panier") dire(r.reussi ? t("Toutes les cartes sont dans ton panier Cardmarket.") : t("Certaines cartes n'ont pas été ajoutées : regarde le journal."));
     else if (fini && TITRES[r.genre]) { dire(TITRES[r.genre][r.reussi ? 1 : 2] + "."); if (r.genre === "messages") await chargerMessages(); else if (ventes) await chargerVentes(); }
     else if (fini) { dire(r.reussi ? t("Relevé terminé.") : t("Relevé arrêté ou incomplet : regarde le journal.")); await chargerEtat(); }
-    if (change && ventes) dessinerVentes();
+    if (change && ventes) { dessinerVentes(); dessinerPhotos(); }
     if (change && courrier) dessinerMessages();
     if (change) { dessinerResultat(); if (resColis) dessinerColis(); if (marche) dessinerPanierAffaires(); }
   } catch (e) { /* le voyant l'indique déjà */ }
@@ -2349,7 +2364,7 @@ const ONGLETS_S = {proposes: [t("À modifier"), ["baisser", "monter"]], verifier
 async function chargerVentes() { recevoirVentes(await api("ventes")); }
 function recevoirVentes(v) {
   if (!ventes || ventes.date !== v.date) choixS.clear();
-  ventes = v; remplirS(); dessinerVentes();
+  ventes = v; remplirS(); dessinerVentes(); dessinerPhotos();
 }
 const reglerVentes = tenter(async r => recevoirVentes(await api("ventes/reglages", r)));
 function remplirS() {
@@ -2491,6 +2506,59 @@ function menuVente(o) {
 }
 $("#s-tri").onchange = e => { triS = e.target.value; dessinerVentes(); };
 $("#s-texte").oninput = e => { texteS = e.target.value.trim().toLowerCase(); combienS = 100; dessinerVentes(); };
+
+/* ---------- photos : mes offres chères qui n'en ont pas */
+let photosMin = lire("photos-min", 10), texteP = "", combienP = 40;
+const vuesP = new Map();                                       // n° d'offre -> {recto, verso} : images choisies depuis l'ouverture de la page
+$("#ph-prix").value = photosMin;
+$("#ph-prix").onchange = e => { photosMin = Math.max(1, parseFloat(e.target.value) || 1); e.target.value = photosMin; garder("photos-min", photosMin); combienP = 40; dessinerPhotos(); };
+$("#ph-texte").oninput = e => { texteP = e.target.value.trim().toLowerCase(); combienP = 40; dessinerPhotos(); };
+/* Recto et verso côte à côte, à la même hauteur, en un seul JPG assez léger pour le site. */
+async function composerPhoto({recto, verso}) {
+  const images = [recto, verso].filter(Boolean), haut = Math.min(1800, Math.max(...images.map(i => i.height)));
+  for (const [taille, qualite] of [[1, .9], [1, .8], [.75, .8], [.5, .75]]) {
+    const y = Math.round(haut * taille), larges = images.map(i => Math.round(i.width * y / i.height)), toile = h("canvas", {width: larges.reduce((a, b) => a + b, 0) + 20 * (images.length - 1), height: y}), dessin = toile.getContext("2d");
+    dessin.fillStyle = "#fff"; dessin.fillRect(0, 0, toile.width, y);
+    images.reduce((x, image, i) => { dessin.drawImage(image, x, 0, larges[i], y); return x + larges[i] + 20; }, 0);
+    const adresse = toile.toDataURL("image/jpeg", qualite), image = adresse.slice(adresse.indexOf(",") + 1);
+    if (image.length < 4e6) return image;
+  }
+  throw new Error(t("Photo trop lourde, même réduite."));
+}
+async function choisirPhoto(o, face, fichier) {
+  if (!fichier) return;
+  let image;
+  try { image = await createImageBitmap(fichier); } catch { throw new Error(t("Image illisible : utilise une photo JPG ou PNG. Les photos HEIC d'iPhone sont à convertir.")); }
+  if (face === "verso" && !vuesP.get(o.n)?.recto) throw new Error(t("Dépose d'abord le recto."));
+  const faces = {...vuesP.get(o.n), [face]: image}, date = ventes.date, r = await api("photos/preparer", {n: o.n, date, image: await composerPhoto(faces)});
+  vuesP.set(o.n, faces); const actuelle = ventes.date === date && ventes.offres.find(x => x.n === o.n); if (actuelle) actuelle.photo = r.photo;
+  dire(t`Photo de ${o.nom} prête.`); enGardantFoyer(dessinerPhotos);
+}
+function zoneDepot(o, face, nom) {
+  const choisie = !!vuesP.get(o.n)?.[face], bloquee = face === "verso" && !vuesP.get(o.n)?.recto, prendre = tenter(f => choisirPhoto(o, face, f));
+  return h("label", {className: "depot" + (bloquee ? " bloquee" : ""), ondragover: e => { e.preventDefault(); e.currentTarget.classList.add("survol"); }, ondragleave: e => e.currentTarget.classList.remove("survol"),
+    ondrop: e => { e.preventDefault(); e.currentTarget.classList.remove("survol"); prendre(e.dataTransfer.files[0]); }},
+    h("strong", {}, nom), h("span", {className: "doux petit"}, choisie ? t("Choisie, clique pour changer") : bloquee ? t("Après le recto") : t("Dépose une photo ou clique")),
+    h("input", {type: "file", accept: "image/*", disabled: bloquee, "data-foyer": face + o.n, "aria-label": `${nom}, ${o.nom}`, onchange: e => { prendre(e.target.files[0]); e.target.value = ""; }}));
+}
+function lignePhoto(o) {
+  const une = o.quantite === 1;
+  return h("div", {className: "bloc photo"}, h("div", {}, h("h3", {}, lien(o.lien, o.nom)), h("div", {className: "doux petit"}, `${o.etat}${o.reverse ? " Reverse" : ""}, ${t(o.langue)}, ${o.extension}`),
+      o.commentaire ? h("div", {className: "doux petit mot"}, o.commentaire) : "", h("div", {className: "rang", style: "margin-top:.4rem"}, h("span", {className: "fort-prix"}, euros(o.prix)),
+        o.special ? h("span", {className: "puce attention"}, t("signée, altérée ou 1re édition")) : "", o.gradee ? h("span", {className: "puce"}, t("gradée")) : "")),
+    !une ? h("p", {className: "doux"}, t`${o.quantite} exemplaires : Cardmarket n'accepte une image que pour une offre d'un seul exemplaire.`) : h("div", {className: "depots"}, zoneDepot(o, "recto", t("Recto")), zoneDepot(o, "verso", t("Verso, facultatif"))),
+    une && o.photo ? h("div", {className: "prete"}, h("a", {href: "/photos/" + o.photo.nom, target: "_blank", rel: "noopener", title: t("Voir en grand")}, h("img", {src: `/photos/${o.photo.nom}?v=${o.photo.date}`, alt: t`Photo prête pour ${o.nom}`})),
+      h("div", {className: "rang"}, h("button", {className: "fort", "data-foyer": "ouvrir" + o.n, onclick: tenter(async () => { await navigator.clipboard.writeText(o.photo.chemin); dire(t("Chemin copié : colle-le dans « Choose file ».")); open(o.lien, "_blank", "noopener"); })}, t("Copier le chemin et ouvrir la carte")),
+        h("button", {onclick: tenter(async () => { await api("photos/noter", {n: o.n, date: ventes.date}); o.scan = true; vuesP.delete(o.n); dire(t`${o.nom} : photo notée.`); dessinerPhotos(); }), disabled: enCours}, t("Photo ajoutée")))) : "");
+}
+function dessinerPhotos() {
+  if (!ventes) return;
+  const cheres = ventes.offres.filter(o => o.prix >= photosMin - 1e-9), sans = cheres.filter(o => !o.scan), vues = sans.filter(o => `${o.nom} ${o.extension}`.toLowerCase().includes(texteP)).sort((a, b) => !!b.photo - !!a.photo || b.prix - a.prix);
+  $("#h-photos").textContent = !ventes.offres.length ? t("Photos") : sans.length ? t`${pluriel(sans.length, t("carte"))} sans photo` : t("Toutes tes cartes chères ont une photo");
+  $("#ph-info").textContent = ventes.offres.length ? t`${cheres.length - sans.length} sur ${cheres.length} avec photo, dès ${euros(photosMin)}` : "";
+  $("#zone-photos").replaceChildren(...(vues.length ? vues.slice(0, combienP).map(lignePhoto) : [h("div", {className: "bloc doux"}, !ventes.offres.length ? t("Clique sur « Relire mes offres » pour commencer.") : sans.length ? t("Rien ne correspond à ta recherche.") : t("Rien à photographier à partir de ce prix."))]),
+    vues.length > combienP ? h("button", {onclick: () => { combienP += 40; dessinerPhotos(); }}, t`Afficher la suite (${vues.length - combienP})`) : "");
+}
 
 /* ---------- vendeurs */
 let vendeurs = [];

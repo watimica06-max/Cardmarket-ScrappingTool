@@ -25,6 +25,7 @@ It scans the offers for your Wants lists, works out the cheapest basket with shi
 **To sell**
 
 - **My sales**: compares each of your offers with the market, suggests a price and changes it on the site.
+- **Photos**: finds your expensive offers without a photo and prepares the image to add, front and back side by side.
 
 **To set up**
 

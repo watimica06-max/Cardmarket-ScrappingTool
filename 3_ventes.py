@@ -12,7 +12,9 @@ Ce fichier s'utilise depuis le module « Mes ventes » du cockpit. Le travail se
 Données, dans le dossier Panier : ventes_stock.json (tes offres), ventes_marche.json (les prix des autres),
 ventes_reglages.json (réglages, cartes exclues, prix planchers), ventes_journal.csv (chaque modification).
 """
+import base64
 import csv
+import hashlib
 import importlib.util
 import json
 import math
@@ -44,6 +46,8 @@ DOSSIER = RACINE / "Panier"
 STOCK, MARCHE = DOSSIER / "ventes_stock.json", DOSSIER / "ventes_marche.json"
 REGLAGES, JOURNAL = DOSSIER / "ventes_reglages.json", DOSSIER / "ventes_journal.csv"
 FORMAT = "%Y-%m-%d %H:%M"
+PHOTOS = DOSSIER / "photos"    # photos préparées, une par offre
+POIDS_PHOTO = 3_500_000        # octets ; le site refuse au-delà de 10 Mo
 PAGE_STOCK = f"{scrap.BASE}/en/Pokemon/Stock/Offers/Singles"
 OFFRES_PAR_PAGE = 20           # offres par page de « My Offers »
 PRIX_SITE = 0.02               # prix le plus bas accepté par Cardmarket
@@ -585,12 +589,55 @@ def tableau():
         hors = dans_le_choix(o, r)
         offres.append({**o, "hors": hors, **({"avis": "hors", "cible": None, "raisons": [hors], "place": None, "rivaux": []} if hors
                                              else conseiller(o, marche.get(o["marche"]), r, stock["compte"])),
-                       "plancher": r["planchers"].get(o["cle"])})
+                       "plancher": r["planchers"].get(o["cle"]), "photo": photo_prete(o)})
     journal = lire_journal()
     return {"date": stock.get("date", ""), "manques": stock.get("manques", []), "offres": offres, "reglages": r, "depart": DEPART,
             "a_relever": len(a_comparer(stock, r, marche, False)) if stock else 0,
             "a_relire": len(a_comparer(stock, r, marche, True)) if stock else 0,
             "journal": journal, "eprouve": any(x["Résultat"] == "modifié" for x in lire_journal(100000))}
+
+
+# ---------------------------------------------------------------- photos
+
+def fichier_photo(o):
+    """Le fichier de la photo préparée pour cette offre. Le commentaire distingue deux exemplaires de la même carte."""
+    nom = re.sub(r"[^A-Za-z0-9]+", "-", o["chemin"].split("/")[-1]).strip("-")
+    return PHOTOS / f"{nom}_{o['etat']}_{hashlib.sha1((o['cle'] + '|' + o['commentaire']).encode()).hexdigest()[:8]}.jpg"
+
+
+def photo_prete(o):
+    """{nom, chemin, date} de la photo préparée, ou None."""
+    f = fichier_photo(o)
+    try:
+        return {"nom": f.name, "chemin": str(f), "date": f.stat().st_mtime_ns}
+    except OSError:
+        return None
+
+
+def mon_offre(stock, n, date):
+    if not stock or stock["date"] != date:
+        raise ValueError("Tes offres ont été relues entre-temps : recharge la page.")
+    o = next((o for o in stock["offres"] if o["n"] == n), None)
+    if not o:
+        raise ValueError("Une offre a changé : recharge la page.")
+    return o
+
+
+def preparer_photo(n, date, image):
+    """Range la photo (JPG, en base64) préparée par la page, prête à être choisie sur Cardmarket. Renvoie sa description."""
+    o, brut = mon_offre(lire_json(STOCK, {}), n, date), base64.b64decode(image, validate=True)
+    if not brut.startswith(b"\xff\xd8\xff") or len(brut) > POIDS_PHOTO:
+        raise ValueError("Photo refusée : il faut une image JPG de moins de 3,5 Mo.")
+    PHOTOS.mkdir(parents=True, exist_ok=True)
+    fichier_photo(o).write_bytes(brut)
+    return photo_prete(o)
+
+
+def noter_photo(n, date):
+    """La photo est sur le site : l'offre quitte la liste, sans attendre la prochaine lecture de mes offres, qui le confirmera."""
+    stock = lire_json(STOCK, {})
+    mon_offre(stock, n, date)["scan"] = True
+    ecrire_json(STOCK, stock)
 
 
 # ---------------------------------------------------------------- modification sur le site
