@@ -80,7 +80,7 @@ Clique sur le nom d'un vendeur pour voir ses autres cartes. **Ajouter au colis**
 
 Une carte complète un colis si elle coûte au moins 10 % de moins que la même carte ailleurs, au même état ou mieux, port compris. Si un exemplaire en moins bon état est plus avantageux, elle n'est pas ajoutée d'office : la page du vendeur l'affiche **À toi de trancher** et explique pourquoi. Un lien sur chaque colis indique combien de cartes attendent ta décision.
 
-Le cockpit peut ajouter les cartes d'un colis, ou de tous les colis sélectionnés, à ton panier Cardmarket, en arrière-plan après la première page. Il ne passe jamais la commande.
+Le cockpit peut ajouter les cartes d'un colis, ou de tous les colis sélectionnés, à ton panier Cardmarket, en arrière-plan après la première page. Il en profite pour mettre à jour les prix relevés des cartes ouvertes. Il ne passe jamais la commande.
 
 Si une photo ou un message du vendeur change la donne, le menu **Corriger** écarte l'offre ou rectifie son état. La correction vaut partout et reste après un nouveau relevé. En attendant une réponse, **Marquer « à vérifier »** pose un repère sur l'offre, et un filtre montre les colis concernés.
 

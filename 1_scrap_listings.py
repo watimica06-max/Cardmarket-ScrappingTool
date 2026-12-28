@@ -99,6 +99,7 @@ DELAI_ALERTE = 30              # secondes sans la bonne page avant de prévenir 
 TITRE_RELAIS = "Relevé des cartes"     # page du cockpit qui mène d'une carte à la suivante, sans « Cardmarket » dedans
 LISERE = 12                    # pixels laissés à l'écran par la fenêtre rangée : entièrement cachée, elle s'endormirait
 NAVIGATEURS = {"msedge.exe", "chrome.exe", "firefox.exe", "brave.exe", "opera.exe", "vivaldi.exe"}
+RELU_H = 1                     # pendant un ajout au panier, une carte relevée depuis moins longtemps n'est pas relue
 FRAICHEUR_H = 24               # une carte relevée depuis moins longtemps n'est pas redemandée
 
 BASE = "https://www.cardmarket.com"
@@ -791,14 +792,40 @@ def ecrire_listings(listings):
             time.sleep(1)
 
 
-def est_recente(lignes):
+def noter_releve(listings, s, lignes, coupee):
+    """Remplace les offres d'une carte dans le CSV et l'historique. coupee : la lecture s'est arrêtée avant la dernière offre."""
+    lignes = lignes or [{**ligne_vide(s), "Relevé le": datetime.now().strftime(FORMAT_DATE)}]
+    listings[s.url] = [{**x, "Coupé": "oui" if coupee else "non", "Zone": lieux.zone()} for x in lignes]
+    ecrire_listings(listings)
+    noter_historique({s.url: listings[s.url]})
+    return lignes
+
+
+def souhaits_suivis():
+    """{lien: Souhait} de toutes les listes suivies, avec leurs critères, tels que le relevé les lit."""
+    listes, suivis = lire_listes(), {}
+    voulues = quantites_voulues(listes)
+    for cle, liste in listes.items():
+        source = str(liste.get("source") or "")
+        fichier = DOSSIER / f"wants_{id_wants(source) or cle}.txt" if id_wants(source) or cle.isdigit() else Path(source)
+        try:
+            cartes = lire_source(fichier)[0] if fichier.exists() else []
+        except Exception:                      # classeur ouvert ou abîmé : ses cartes ne sont pas mises à jour
+            continue
+        for s in cartes:
+            if s.url in voulues:
+                suivis.setdefault(s.url, replace(s, quantite=voulues[s.url]))
+    return suivis
+
+
+def est_recente(lignes, heures=FRAICHEUR_H):
     if lignes and "Suivi seul" not in lignes[0]:            # relevé d'une ancienne version, incomplet
         return False
     try:
         releve = datetime.strptime(lignes[0]["Relevé le"], FORMAT_DATE)
     except (IndexError, KeyError, ValueError, TypeError):   # jamais relevée
         return False
-    return datetime.now() - releve < timedelta(hours=FRAICHEUR_H)
+    return datetime.now() - releve < timedelta(hours=heures)
 
 
 def est_coupee(lignes):
@@ -1869,6 +1896,7 @@ def remplir_panier(articles, automate, arret, connexion, suivi, relais=None):
     Ajoute ces articles au panier Cardmarket, une page de carte à la fois. N'achète rien : la commande
     reste à valider sur le site. suivi(article, ajoutés, message) est appelée après chaque article.
     relais : pour continuer en arrière-plan après la première page.
+    Au passage, les offres de chaque carte suivie sont relevées, avant le premier clic : après, celle du panier manquerait.
     Un clic n'est jamais refait sans savoir si le précédent a compté : mieux vaut un oubli qu'un doublon.
     Renvoie vrai si tout a été ajouté.
     """
@@ -1938,6 +1966,28 @@ def remplir_panier(articles, automate, arret, connexion, suivi, relais=None):
             faits[id(a)] += 1
         return a.quantite, ""
 
+    suivis, entieres, lettre = None, set(), prix_lettre()
+    releves = set()
+
+    def relever(lot):
+        """Met à jour le relevé de cette carte avec sa page déjà ouverte. Un souci ici n'empêche jamais l'ajout."""
+        nonlocal suivis
+        try:
+            if suivis is None:
+                suivis = souhaits_suivis() if (DOSSIER / "lecture_verifiee.txt").exists() else {}
+                entieres.update(cartes_entieres(lire_listes()) if suivis else ())
+            s, listings = suivis.get(lot.articles[0].url), lire_listings()
+            if not s or est_recente(listings.get(s.url), RELU_H) and a_jour(listings[s.url], s.url in entieres):
+                return
+            lu = automate.derouler(s, None if s.url in entieres else lettre, attente[0])
+            if not lu or not lu[0] or not lu[2] or not lecture_saine(*lu[:2]):
+                return
+            noter_releve(listings, s, lu[0], automate.reste)
+            releves.add(s.url)
+            print(f"  Relevé mis à jour : {len(lu[0])} offres")
+        except (OSError, ValueError, KeyError) as e:
+            print(f"  ! Relevé non mis à jour : {e}")
+
     compte = {"complets": 0, "doutes": 0}
     lots = {}
     for a in articles:                         # une carte prise chez deux vendeurs : une seule page
@@ -1948,6 +1998,8 @@ def remplir_panier(articles, automate, arret, connexion, suivi, relais=None):
         if attendre:
             attente[0] = attendre
             time.sleep(PAGE_PRETE)
+            if any(id(a) not in finis for a in lot.articles) and not any(faits[id(a)] for a in lot.articles):
+                relever(lot)
         for a in lot.articles:
             if id(a) in finis:
                 continue
@@ -1973,6 +2025,8 @@ def remplir_panier(articles, automate, arret, connexion, suivi, relais=None):
         print("\nArrêté.")
     finally:
         automate.sys.fermer()
+    if releves:
+        print(f"\n{len(releves)} carte(s) mise(s) à jour dans le relevé.")
     print(f"\n{compte['complets']} article(s) sur {len(articles)} dans ton panier Cardmarket. "
           "Vérifie-le et valide la commande toi-même sur le site.")
     return compte["complets"] == len(articles)
@@ -2048,11 +2102,7 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
 
     def ranger(cible, lignes, ecartees, complet):
         """Met les offres d'une carte dans le CSV."""
-        lignes = lignes or [{**ligne_vide(cible), "Relevé le": datetime.now().strftime(FORMAT_DATE)}]
-        coupee = coupees.get(cible.url, not complet)
-        listings[cible.url] = [{**x, "Coupé": "oui" if coupee else "non", "Zone": lieux.zone()} for x in lignes]
-        ecrire_listings(listings)
-        noter_historique({cible.url: listings[cible.url]})
+        lignes = noter_releve(listings, cible, lignes, coupees.get(cible.url, not complet))
         faites.add(cible.url)
         offres = [x for x in lignes if x["Vendeur"]]
         bonnes = sum(x["Conforme"] == "oui" for x in offres)

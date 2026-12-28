@@ -954,6 +954,11 @@ $("#sans-nouveaux").onchange = e => { reglages.sans_nouveaux = e.target.checked;
 $("#ventes-nouveau").onchange = e => { reglages.ventes_nouveau = Math.max(0, parseInt(e.target.value) || 0); changer(); };
 $("#max-vendeurs").onchange = e => { reglages.max_vendeurs = Math.max(0, parseInt(e.target.value) || 0); changer(); };
 
+/* L'ajout au panier a aussi relevé les cartes ouvertes : nouvelles dates, et « Relancer le calcul », sans rien recalculer sous tes yeux. */
+async function reprendreReleve() {
+  etat = await api("etat"); quantites = contenu(etat.listes);
+  dessinerFraicheur(); dessinerListes(); dessinerRelance();
+}
 async function chargerEtat() {
   etat = await api("etat"); marche = null; $("#perime").hidden = !etat.perime;
   const liens = new Set(etat.cartes.map(c => c.lien)), cles = new Set(etat.listes.map(l => l.cle));
@@ -1113,7 +1118,7 @@ async function suivre() {
     $("#aide-releve").textContent = r.en_cours && !r.connexion && lancement.fond ? t("Une notification te dit quand tu peux faire autre chose, et te rappelle s'il faut revenir.") : "";
     if (fini && !r.reussi) $("#detail-journal").open = true;     // les lignes marquées d'un « ! » s'y trouvent
     enCours = r.en_cours;
-    if (fini && r.genre === "panier") dire(r.reussi ? t("Toutes les cartes sont dans ton panier Cardmarket.") : t("Certaines cartes n'ont pas été ajoutées : regarde le journal."));
+    if (fini && r.genre === "panier") { dire(r.reussi ? t("Toutes les cartes sont dans ton panier Cardmarket.") : t("Certaines cartes n'ont pas été ajoutées : regarde le journal.")); await reprendreReleve(); }
     else if (fini && TITRES[r.genre]) { dire(TITRES[r.genre][r.reussi ? 1 : 2] + "."); if (r.genre === "messages") await chargerMessages(); else if (r.genre === "envois") await chargerEnvois(); else if (ventes) await chargerVentes(); }
     else if (fini) { dire(r.reussi ? t("Relevé terminé.") : t("Relevé arrêté ou incomplet : regarde le journal.")); await chargerEtat(); }
     if (change && ventes) { dessinerVentes(); dessinerPhotos(); }
