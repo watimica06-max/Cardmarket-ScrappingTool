@@ -41,6 +41,7 @@ def _charger(nom, fichier):
 scrap = _charger("ventes_scrap", "1_scrap_listings.py")
 _optimiseur = None
 
+import logos
 import pays as lieux
 
 DOSSIER = RACINE / "Panier"
@@ -880,6 +881,8 @@ def travailler(etapes, automate, arret, connexion, relais, tout=False, changemen
     reussi = True
     try:
         scrap.ouvrir_session(automate, connexion, pause)
+        if "prix" not in etapes:
+            logos.preparer(logos.series(o["lien"] for o in lire_json(STOCK, {}).get("offres", [])), automate, scrap, pause)
         for etape in etapes:
             if etape == "stock":
                 reussi = relever_stock(automate, relais, pause) and reussi

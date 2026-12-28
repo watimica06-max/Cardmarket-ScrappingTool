@@ -147,7 +147,7 @@ The code and its comments are in French. `anglais.json` holds the English texts.
 | `3_ventes.py` | Reads your offers, suggests prices and changes them on the site |
 | `4_messages.py` | Messages to sellers: templates, tracking and sending |
 | `5_envois.py` | Reads the orders you sold and lists the cards to prepare |
-| `logos.py` | Set logos, kept on your PC. To get them all, save Cardmarket's expansions page in the program folder |
+| `logos.py`, `logos.json` | Where each set is in Cardmarket's logo image, downloaded on first use and updated on its own |
 
 ---
 

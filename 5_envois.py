@@ -30,9 +30,8 @@ def _charger(nom, fichier):
     return module
 
 
-import logos                                   # noqa: E402
 ventes = _charger("envois_ventes", "3_ventes.py")
-scrap = ventes.scrap
+scrap, logos = ventes.scrap, ventes.logos
 
 FICHIER = RACINE / "Panier" / "envois.json"
 JOURNAL = RACINE / "Panier" / "envois_lecture.log"         # ce que montrait la dernière page sans commande reconnue
@@ -204,7 +203,6 @@ def attendre_stable(automate, page, pause, lire_page, complete):
 
 def relever(automate, relais, pause, tout=False):
     """Lit les trois pages de commandes, puis les commandes nouvelles ou qui ont avancé. Renvoie vrai si tout est lu."""
-    logos.completer()
     avant, manques, vues = lire()["commandes"], [], {}
     commandes = dict(avant)
     pages, faites, ratees = [page_liste(s, 1) for s in STATUTS], [0], set()
@@ -279,6 +277,7 @@ def travailler(automate, arret, connexion, relais, tout=False):
           else "Ne touche ni au clavier ni à la souris pendant ce temps.")
     try:
         scrap.ouvrir_session(automate, connexion, pause)
+        logos.preparer(logos.series(x["lien"] for c in lire()["commandes"].values() for x in c["cartes"]), automate, scrap, pause)
         return relever(automate, relais, pause, tout)
     except KeyboardInterrupt:
         print("\nArrêté.")

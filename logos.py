@@ -1,55 +1,65 @@
 # -*- coding: utf-8 -*-
 """
-Logos des séries. Cardmarket les range tous dans une seule image, et chaque page dit où se trouve chacun.
+Logos des séries. Cardmarket les range tous dans une seule image, et la page de ses extensions dit où se trouve chacun.
 
-L'image est téléchargée une fois dans Panier/logos, qui reste sur ce PC. Les positions viennent de la liste ci-dessous et des pages
-Cardmarket enregistrées dans le dossier du programme : celle des extensions les donne toutes.
+logos.json, livré avec le programme, donne ces positions. L'image n'est pas livrée : elle est téléchargée une fois dans
+Panier/logos. Quand une de tes cartes vient d'une série plus récente que logos.json, la page des extensions est enregistrée par
+le Ctrl+S automatique du relevé, au début d'une lecture de tes ventes ou de tes commandes, et relue ici. Une fois par mois au plus.
 """
 import json
 import re
+import shutil
 import threading
+import time
 import urllib.request
+import webbrowser
+from datetime import date, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 RACINE = Path(__file__).resolve().parent
+LIVRES = RACINE / "logos.json"                 # {"date", "url", "positions": {série: [x, y]}}
 DOSSIER = RACINE / "Panier" / "logos"
 IMAGE = DOSSIER / "expicons.png"
-APPRIS = DOSSIER / "positions.json"            # {"url", "vues": {page: date}, "positions": {série: [x, y]}}
-URL = "https://static.cardmarket.com/img/3486659e76e27a066b65aaf8261f5ca4/expansionicons/expicons.png"
+APPRIS = DOSSIER / "appris.json"               # pareil, lu sur ce PC, avec "image" (adresse de l'image gardée) et "essai" (date du dernier)
+PAGE = "https://www.cardmarket.com/en/Pokemon/Expansions"
 MOTIF = re.compile(r"//static\.cardmarket\.com/img/\w+/expansionicons/expicons\.png")
-COTE, PAR_LIGNE = 21, 10
 POIDS_MAX = 10_000_000
+ATTENTE_ESSAI = timedelta(days=30)
 _verrou = threading.Lock()
 
-# Séries qui se suivent dans l'image : (première case, noms dans les adresses du site)
-SUITES = (
-    (279, "EX-Ruby-Sapphire EX-Sandstorm EX-Dragon EX-Team-Magma-vs-Team-Aqua EX-Hidden-Legends EX-FireRed-LeafGreen EX-Team-Rocket-Returns "
-          "EX-Deoxys EX-Emerald EX-Unseen-Forces EX-Delta-Species EX-Legend-Maker EX-Holon-Phantoms EX-Crystal-Guardians EX-Dragon-Frontiers "
-          "EX-Power-Keepers Diamond-Pearl Mysterious-Treasures Secret-Wonders Great-Encounters Majestic-Dawn Legends-Awakened Stormfront Platinum "
-          "Rising-Rivals Supreme-Victors Arceus HeartGold-SoulSilver Unleashed Undaunted Triumphant Call-of-Legends Black-White Emerging-Powers "
-          "Noble-Victories Next-Destinies Dark-Explorers Dragons-Exalted Boundaries-Crossed Plasma-Storm Plasma-Freeze Plasma-Blast "
-          "Legendary-Treasures XY Flashfire Furious-Fists Phantom-Forces"),
-    (328, "Primal-Clash"), (362, "Roaring-Skies"), (492, "Team-Up"),
-)
 
-
-def _connues():
-    return {nom: [-COTE * (case % PAR_LIGNE), -COTE * (case // PAR_LIGNE)]
-            for debut, noms in SUITES for case, nom in enumerate(noms.split(), debut)}
-
-
-def _lire():
+def _lire(chemin):
     try:
-        d = json.loads(APPRIS.read_text(encoding="utf-8"))
+        d = json.loads(chemin.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         d = {}
-    return {"url": d.get("url") or URL, "vues": d.get("vues") or {}, "positions": d.get("positions") or {}}
+    return {"date": "", "url": "", "positions": {}, "image": "", "essai": "", **(d if isinstance(d, dict) else {})}
 
 
-def _dans_la_page(html):
-    """(adresse de l'image, {série: [x, y]}) d'une page Cardmarket enregistrée."""
+def _noter(**choses):
+    with _verrou:
+        DOSSIER.mkdir(parents=True, exist_ok=True)
+        provisoire = APPRIS.with_suffix(".tmp")
+        provisoire.write_text(json.dumps({**_lire(APPRIS), **choses}, ensure_ascii=False), encoding="utf-8")
+        provisoire.replace(APPRIS)
+
+
+def _actuels():
+    """(adresse de l'image, {série: [x, y]}) : les plus récents l'emportent, livrés ou appris."""
+    vieux, recents = sorted((_lire(LIVRES), _lire(APPRIS)), key=lambda d: d["date"])
+    return recents["url"] or vieux["url"], {**vieux["positions"], **recents["positions"]}
+
+
+def positions():
+    """{série: [x, y]} ; vide tant que l'image n'est pas là."""
+    return _actuels()[1] if IMAGE.exists() else {}
+
+
+def lire_page(html):
+    """(adresse de l'image, {série: [x, y]}) de la page des extensions."""
     from bs4 import BeautifulSoup
-    adresse, positions = MOTIF.search(html), {}
+    adresse, trouvees = MOTIF.search(html), {}
     if not adresse:
         return "", {}
     for e in BeautifulSoup(html, "lxml").select('[style*="expicons"]'):
@@ -62,40 +72,17 @@ def _dans_la_page(html):
             liens = [parent.get("href") or "", *(a["href"] for a in parent.select("a[href]"))]
             series = {s.group(1) for s in (re.search(r"/Expansions/([^/?#]+)", x) for x in liens) if s}
         if m and len(series) == 1:
-            positions[series.pop()] = [int(m.group(1)), int(m.group(2))]
-    return "https:" + adresse.group(0), positions
+            trouvees[series.pop()] = [int(m.group(1)), int(m.group(2))]
+    return "https:" + adresse.group(0), trouvees
 
 
-def positions():
-    """{série: [x, y]} ; vide tant que l'image n'est pas là. Lit au passage les pages enregistrées depuis la dernière fois."""
-    with _verrou:
-        d, change = _lire(), False
-        for page in sorted(RACINE.glob("*.html"), key=lambda p: p.stat().st_mtime):
-            date = page.stat().st_mtime_ns
-            if page.name == "cockpit.html" or d["vues"].get(page.name) == date:
-                continue
-            try:
-                url, trouvees = _dans_la_page(page.read_text(encoding="utf-8", errors="replace"))
-            except OSError:
-                continue
-            d["vues"][page.name], change = date, True
-            d["positions"].update(trouvees)
-            if url and url != d["url"]:        # le site a refait son image : l'ancienne ne correspond plus
-                d["url"] = url
-                IMAGE.unlink(missing_ok=True)
-        if change:
-            DOSSIER.mkdir(parents=True, exist_ok=True)
-            APPRIS.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
-        return {**_connues(), **d["positions"]} if IMAGE.exists() else {}
-
-
-def completer():
-    """Télécharge l'image si elle manque. Sans elle, le cockpit montre le code de la série : ce n'est jamais une raison d'arrêter."""
-    positions()
-    if IMAGE.exists():
-        return
+def telecharger():
+    """Télécharge l'image si elle manque ou si le site l'a refaite. Renvoie vrai si elle est à jour."""
+    adresse = _actuels()[0]
+    if IMAGE.exists() and (_lire(APPRIS)["image"] or _lire(LIVRES)["url"]) == adresse:
+        return True
     try:
-        with urllib.request.urlopen(urllib.request.Request(_lire()["url"], headers={"User-Agent": "Mozilla/5.0"}), timeout=20) as r:
+        with urllib.request.urlopen(urllib.request.Request(adresse, headers={"User-Agent": "Mozilla/5.0"}), timeout=20) as r:
             octets = r.read(POIDS_MAX + 1)
         if not octets.startswith(b"\x89PNG\r\n\x1a\n") or len(octets) > POIDS_MAX:
             raise ValueError
@@ -103,6 +90,66 @@ def completer():
         provisoire = IMAGE.with_suffix(".tmp")
         provisoire.write_bytes(octets)
         provisoire.replace(IMAGE)
+        _noter(image=adresse)
         print("Logos des séries téléchargés.")
+        return True
     except (OSError, ValueError):
-        print("Logos des séries indisponibles : j'affiche leur code à la place.")
+        return False
+
+
+def _enregistrer_page(automate, scrap, pause):
+    """La page des extensions, enregistrée au premier plan par Ctrl+S ; "" si ça n'a pas marché."""
+    fichier = DOSSIER / "extensions.html"
+    DOSSIER.mkdir(parents=True, exist_ok=True)
+    fichier.unlink(missing_ok=True)
+    webbrowser.open_new_tab(PAGE)
+    page, html = SimpleNamespace(nom="Extensions", chemin="/Pokemon/Expansions", url=PAGE), ""
+    try:
+        fin = time.monotonic() + 60
+        def attendre():
+            if time.monotonic() > fin:
+                raise TimeoutError
+            pause()
+        if not scrap.attendre_fiche(automate, [page], attendre):
+            return ""
+        while not automate.prete():
+            attendre()
+        if automate.enregistrer(fichier):
+            taille = -1
+            while not fichier.exists() or fichier.stat().st_size != taille or not taille:
+                taille = fichier.stat().st_size if fichier.exists() else -1
+                attendre()
+                time.sleep(0.7)
+            html = fichier.read_text(encoding="utf-8", errors="replace")
+        automate.fermer_onglet()
+    except (TimeoutError, OSError):
+        pass
+    finally:
+        fichier.unlink(missing_ok=True)
+        for d in DOSSIER.glob("extensions*"):  # le dossier d'images que le navigateur ajoute
+            if d.is_dir():
+                shutil.rmtree(d, ignore_errors=True)
+    return html
+
+
+def preparer(series, automate, scrap, pause):
+    """À appeler session ouverte, avant le travail en arrière-plan : complète les logos de ces séries. N'arrête jamais le travail."""
+    a_jour = telecharger()
+    manquent = {s for s in series if s} - set(_actuels()[1])
+    essai = _lire(APPRIS)["essai"]
+    if a_jour and not manquent or essai > (date.today() - ATTENTE_ESSAI).isoformat():
+        return
+    print("Nouvelle série : je lis une fois la page des extensions pour son logo. Ne touche à rien quelques secondes.")
+    _noter(essai=date.today().isoformat())
+    adresse, trouvees = lire_page(_enregistrer_page(automate, scrap, pause))
+    if len(trouvees) < 100:                    # la vraie page en a des centaines
+        print("Logos non mis à jour : j'affiche le nom de la série à la place, et je réessaierai dans un mois.")
+        return
+    _noter(date=date.today().isoformat(), url=adresse, positions=trouvees)
+    telecharger()
+    print(f"Logos à jour : {len(trouvees)} séries.")
+
+
+def series(liens):
+    """Les séries de ces adresses de cartes."""
+    return {m.group(1) for m in (re.search(r"/Products/\w+/([^/?#]+)/", x) for x in liens) if m}

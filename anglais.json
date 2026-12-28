@@ -1126,7 +1126,9 @@
  },
  "serveur": {
   "Logos des séries téléchargés.": "Set logos downloaded.",
-  "Logos des séries indisponibles : j'affiche leur code à la place.": "Set logos unavailable: showing their code instead.",
+  "Nouvelle série : je lis une fois la page des extensions pour son logo. Ne touche à rien quelques secondes.": "New set: I am reading the expansions page once for its logo. Do not touch anything for a few seconds.",
+  "Logos non mis à jour : j'affiche le nom de la série à la place, et je réessaierai dans un mois.": "Logos not updated: showing the set name instead, and trying again in a month.",
+  "Logos à jour : {0} séries.": "Logos up to date: {0} sets.",
   "nombre d'articles introuvable": "number of articles not found",
   "{0} articles lus sur {1}": "{0} articles read out of {1}",
   "commande {0} : aucune carte lue, je garde la lecture précédente": "order {0}: no card read, keeping the previous reading",
