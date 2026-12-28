@@ -80,7 +80,7 @@ Click a seller name to see their other cards. **Add to the parcel** forces a car
 
 A card completes a parcel when it costs at least 10% less than the same card elsewhere, in the same condition or better, shipping included. If a copy in worse condition is a better buy, the card is not added automatically: the seller page marks it **Your call** and explains why. A link on each parcel shows how many cards are waiting for your decision.
 
-The cockpit can add the cards of one parcel, or of all selected parcels, to your Cardmarket cart, in the background after the first two pages. It never places the order.
+The cockpit can add the cards of one parcel, or of all selected parcels, to your Cardmarket cart, in the background after the first page. It never places the order.
 
 If a photo or a message from the seller changes things, the **Correct** menu skips the offer or fixes its condition. The correction applies everywhere and survives a new scan. While you wait for an answer, **Tag as “to check”** marks the offer, and a filter shows the parcels concerned.
 

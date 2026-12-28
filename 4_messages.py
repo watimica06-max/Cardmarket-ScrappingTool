@@ -243,7 +243,7 @@ def travailler(messages, automate, arret, connexion, relais, suivi=None):
             print("Le site ne réagit pas comme prévu : j'arrête là.")
             del pages[1:]
 
-    print("Reste devant l'écran pour les deux premières pages : la suite se fait en arrière-plan." if relais
+    print("Reste devant l'écran pour la première page : la suite se fait en arrière-plan." if relais
           else "Ne touche ni au clavier ni à la souris pendant ce temps.")
     try:
         scrap.ouvrir_session(automate, connexion, pause)

@@ -1735,39 +1735,63 @@ def ouvrir_session(automate, connexion, pause):
 
 # ---------------------------------------------------------------- passage d'une page à l'autre
 
+FOND_IMPOSSIBLE = ("le passage en arrière-plan ne marche pas dans ce navigateur. Reviens sur le cockpit et clique sur « Reprendre », "
+                   "puis laisse le PC tranquille.")
+
+
+def attendre_retour(automate, relais, pause, raison):
+    """Attend que l'utilisateur soit devant le navigateur, ou qu'il clique sur « Reprendre »."""
+    relais.reprendre.clear()
+    debut = depuis = None
+    while not relais.reprendre.is_set():
+        maintenant = time.monotonic()
+        debut = debut or maintenant
+        depuis = (depuis or maintenant) if automate.sys.present() else None
+        if depuis and maintenant - depuis > 2:
+            break
+        if maintenant - debut > 3:
+            automate.bloque(raison)
+        pause()
+    automate.alerte = ""
+
+
 def visiter(pages, faire, automate, relais, pause, verbe="Le travail"):
     """
     Ouvre ces pages une à une et appelle faire(page, pause), avec pause=None si la page est illisible. En arrière-plan
-    quand c'est possible, sinon au premier plan. faire peut ajouter des pages à la liste, et peut être rappelée pour la même
-    page si la fenêtre s'est perdue en route.
+    dès la première page faite, quand c'est possible ; sinon au premier plan. faire peut ajouter des pages à la liste,
+    et peut être rappelée pour la même page si la fenêtre s'est perdue en route.
     """
-    faites = 0
+    faites, rangee = 0, False
     if relais:
         fond = Fond(automate, relais, pause)
         automate.sys.eveille(True)
         try:
             if not fond.ouvrir():
-                print("La fenêtre du relevé ne s'est pas ouverte : je continue au premier plan.")
+                print("La fenêtre du relevé ne s'est pas ouverte.")
             else:
                 while pages:
                     try:
                         ouverte = fond.aller(pages[0], faites < 2)
                         if ouverte is False:
-                            print("Je continue au premier plan : ne touche ni au clavier ni à la souris.")
+                            rangee = fond.rangee
                             break
-                        if faites == 1 and ouverte and len(pages) > 1 and not fond.rangee:
-                            fond.ranger()
-                            print(f"{verbe} se fait en arrière-plan : tu peux utiliser ton PC. Laisse la session Windows ouverte.")
-                            if automate.notifier:
-                                automate.notifier("Tu peux faire autre chose", f"{verbe} continue en arrière-plan. Je te préviens si j'ai besoin de toi.")
                         faire(pages[0], fond.pause if ouverte else None)
                     except Perdue:
                         continue
                     pages.pop(0)
                     faites += 1
+                    if ouverte and pages and not fond.rangee:      # le retour au relais est vérifié à la page suivante
+                        fond.ranger()
+                        print(f"{verbe} se fait en arrière-plan : tu peux utiliser ton PC. Laisse la session Windows ouverte.")
+                        if automate.notifier:
+                            automate.notifier("Tu peux faire autre chose", f"{verbe} continue en arrière-plan. Je te préviens si j'ai besoin de toi.")
         finally:
             fond.fermer()
             automate.sys.eveille(False)
+        if rangee and pages:                   # l'utilisateur se sert de son PC : jamais de frappe avant son retour
+            attendre_retour(automate, relais, pause, FOND_IMPOSSIBLE)
+        if pages:
+            print("Je continue au premier plan : ne touche ni au clavier ni à la souris.")
     while pages:
         webbrowser.open_new_tab(pages[0].url)
         lisible = attendre_fiche(automate, [pages[0]], pause)
@@ -1844,7 +1868,7 @@ def remplir_panier(articles, automate, arret, connexion, suivi, relais=None):
     """
     Ajoute ces articles au panier Cardmarket, une page de carte à la fois. N'achète rien : la commande
     reste à valider sur le site. suivi(article, ajoutés, message) est appelée après chaque article.
-    relais : pour continuer en arrière-plan après les deux premières pages.
+    relais : pour continuer en arrière-plan après la première page.
     Un clic n'est jamais refait sans savoir si le précédent a compté : mieux vaut un oubli qu'un doublon.
     Renvoie vrai si tout a été ajouté.
     """
@@ -1940,7 +1964,7 @@ def remplir_panier(articles, automate, arret, connexion, suivi, relais=None):
             print("Le site ne confirme plus les ajouts : j'arrête là.")
             del pages[1:]
 
-    print("Reste devant l'écran pour les deux premières pages : la suite se fait en arrière-plan." if relais
+    print("Reste devant l'écran pour la première page : la suite se fait en arrière-plan." if relais
           else "Mode automatique : ne touche ni au clavier ni à la souris pendant l'ajout.")
     try:
         ouvrir_session(automate, connexion, pause)
@@ -1963,7 +1987,7 @@ def scraper(source, tout, telechargements, attente=ATTENTE_CONNEXION, patience=P
     toutes : lire toutes les offres, même celles trop chères pour servir.
     connexion : fourni par le cockpit ; .attend indique qu'on attend la connexion, .faite() qu'elle est
     confirmée à la main.
-    relais : fourni par le cockpit pour continuer en arrière-plan après les premières cartes."""
+    relais : fourni par le cockpit pour continuer en arrière-plan après la première carte."""
     with tempfile.TemporaryDirectory(prefix="cardmarket_", ignore_cleanup_errors=True) as pages:
         try:
             return _scraper([source] if isinstance(source, str) else list(source), tout, telechargements, attente, patience, rythme, automate, Path(pages), arret,
@@ -2093,7 +2117,7 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
         return ratees + restantes
 
     def lire_en_fond(cartes):
-        """Lit ces cartes en arrière-plan dès que la deuxième s'est ouverte. Renvoie celles qui restent."""
+        """Lit ces cartes en arrière-plan dès que la première est lue. Renvoie celles qui restent."""
         fond, ratees, echecs = Fond(automate, relais, pause), [], 0
         automate.sys.eveille(True)
         try:
@@ -2106,14 +2130,10 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
                         ouverte = fond.aller(s, n < 2)
                         if ouverte is False:
                             fond.fermer()
+                            if fond.rangee:
+                                attendre_retour(automate, relais, pause, FOND_IMPOSSIBLE)
                             print("Je continue au premier plan : ne touche ni au clavier ni à la souris.")
                             return ratees + lire_directement(cartes[n:])
-                        if n == 1 and ouverte and len(cartes) > 2 and not fond.rangee:   # la 2e s'est ouverte : le passage marche
-                            fond.ranger()
-                            print("La suite se fait en arrière-plan : tu peux utiliser ton PC. La fenêtre du relevé est rangée en bas à "
-                                  "droite de l'écran ; laisse la session Windows ouverte.")
-                            if automate.notifier:
-                                automate.notifier("Tu peux faire autre chose", "Le relevé continue en arrière-plan. Je te préviens si j'ai besoin de toi.")
                         print(f"[{len(faites) + 1}/{len(a_faire)}] {s.nom}")
                         lu = derouler(s, fond.pause) if ouverte else None
                         break
@@ -2131,25 +2151,16 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
                     echecs += 1
                     if echecs >= ECHECS_MAX:
                         return ratees + cartes[n + 1:]
+                if ouverte and n + 1 < len(cartes) and not fond.rangee:      # le retour au relais est vérifié à la carte suivante
+                    fond.ranger()
+                    print("La suite se fait en arrière-plan : tu peux utiliser ton PC. La fenêtre du relevé est rangée en bas à "
+                          "droite de l'écran ; laisse la session Windows ouverte.")
+                    if automate.notifier:
+                        automate.notifier("Tu peux faire autre chose", "Le relevé continue en arrière-plan. Je te préviens si j'ai besoin de toi.")
             return ratees
         finally:
             fond.fermer()
             automate.sys.eveille(False)
-
-    def attendre_retour(raison):
-        """Attend que l'utilisateur soit devant le navigateur, ou qu'il clique sur « Reprendre »."""
-        relais.reprendre.clear()
-        debut = depuis = None
-        while not relais.reprendre.is_set():
-            maintenant = time.monotonic()
-            debut = debut or maintenant
-            depuis = (depuis or maintenant) if automate.sys.present() else None
-            if depuis and maintenant - depuis > 2:
-                break
-            if maintenant - debut > 3:
-                automate.bloque(raison)
-            pause()
-        automate.alerte = ""
 
     lire_cartes = lire_en_fond if relais else lire_directement
 
@@ -2345,7 +2356,7 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
                     print("Lecture directe non fiable : je continue par Ctrl+S.")
         echecs = 0
         if relais and faites and len(faites) < len(a_faire):
-            attendre_retour(f"{len(a_faire) - len(faites)} carte(s) à enregistrer par Ctrl+S. Reviens sur le cockpit et clique sur "
+            attendre_retour(automate, relais, pause, f"{len(a_faire) - len(faites)} carte(s) à enregistrer par Ctrl+S. Reviens sur le cockpit et clique sur "
                             "« Reprendre », puis laisse le PC tranquille.")
         for n, s in enumerate(a_faire, 1):
             if s.url in faites:

@@ -875,7 +875,7 @@ def travailler(etapes, automate, arret, connexion, relais, tout=False, changemen
         if arret():
             raise KeyboardInterrupt
         time.sleep(0.3)
-    print("Reste devant l'écran pour les deux premières pages : la suite se fait en arrière-plan." if relais
+    print("Reste devant l'écran pour la première page : la suite se fait en arrière-plan." if relais
           else "Ne touche ni au clavier ni à la souris pendant ce temps.")
     reussi = True
     try:
