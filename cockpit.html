@@ -2708,7 +2708,7 @@ function tableCartesN(cartes, avecCommande) {
     if (x.reverse !== rev) { rev = x.reverse; lignes.push(h("tr", {className: "ext rev"}, h("th", {colSpan: colonnes, scope: "colgroup"}, "Reverse"))); }
     lignes.push(h("tr", {className: prisesN.has(x.cle) ? "fait" : ""}, h("td", {className: "coche"}, h("input", {type: "checkbox", checked: prisesN.has(x.cle), "data-foyer": "prise" + x.cle, "aria-label": t`${x.nom} sortie du classeur`, onchange: e => {
         e.target.checked ? prisesN.add(x.cle) : prisesN.delete(x.cle); garder("envois-prises", [...prisesN]); enGardantFoyer(dessinerEnvois); }})),
-      h("td", {className: "n"}, logo(x.lien, x.extension) || h("span", {className: "doux petit"}, x.code + " "), x.numero), h("td", {}, x.quantite > 1 ? h("strong", {}, `${x.quantite} × `) : "", lien(x.lien, x.nom), x.special ? h("span", {className: "puce attention", style: "margin-left:.4rem"}, x.special) : "", x.commentaire ? h("div", {className: "doux petit mot"}, x.commentaire) : ""),
+      h("td", {className: "n"}, x.numero), h("td", {}, x.quantite > 1 ? h("strong", {}, `${x.quantite} × `) : "", lien(x.lien, x.nom), x.special ? h("span", {className: "puce attention", style: "margin-left:.4rem"}, x.special) : "", x.commentaire ? h("div", {className: "doux petit mot"}, x.commentaire) : ""),
       h("td", {}, x.reverse ? h("span", {className: "puce attention"}, "Reverse") : ""), h("td", {}, x.etat), h("td", {}, t(x.langue)), h("td", {className: "petit doux"}, x.rarete), h("td", {className: "n"}, euros(x.prix)),
       avecCommande ? h("td", {className: "petit"}, x.commande.acheteur) : ""));
   }
