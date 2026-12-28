@@ -542,7 +542,7 @@ def relever_marche(automate, relais, pause, tout):
 
         def assez(lignes, prix):               # on connaît le bas du marché de chacune de mes offres : inutile d'aller plus loin
             offres = [en_offre(x) for x in lignes]
-            return all(len(rivaux(o, comparables(o, offres, r, stock["compte"]), r)) >= r["rang"] + 4 for o in p.objet)
+            return all(len(rivaux(o, [x for x, motif in trier(o, offres, r, stock["compte"]) if not motif], r)) >= r["rang"] + 4 for o in p.objet)
         lu = attendre and automate.derouler(scrap.Souhait(p.nom, p.chemin, 1, set(), "", "Any", 0), None, attendre, assez)
         faites[0] += 1
         if not lu or not scrap.lecture_saine(*lu[:2]):
