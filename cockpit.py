@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Cockpit : pilote le relevé (script 1), l'optimiseur (script 2), les ventes (script 3) et les messages (script 4) depuis le navigateur.
+Cockpit : pilote le relevé (script 1), l'optimiseur (script 2), les ventes (script 3), les messages (script 4) et les envois (script 5) depuis le navigateur.
 
   double-clic sur Cardmarket.bat
   python cockpit.py [--port 8770] [--sans-navigateur]
@@ -46,7 +46,7 @@ _numeros = count(1)
 
 def version():
     """Change dès que le programme est modifié : le cockpit déjà ouvert sait alors qu'il doit redémarrer."""
-    return ",".join(str((RACINE / f).stat().st_mtime_ns) for f in ("cockpit.py", "1_scrap_listings.py", "3_ventes.py", "4_messages.py", "pays.py"))
+    return ",".join(str((RACINE / f).stat().st_mtime_ns) for f in ("cockpit.py", "1_scrap_listings.py", "3_ventes.py", "4_messages.py", "5_envois.py", "pays.py"))
 
 
 VERSION = version()
@@ -100,6 +100,7 @@ def charger(fichier):
 scrap = charger("1_scrap_listings.py")
 ventes = charger("3_ventes.py")
 messages = charger("4_messages.py")
+envois = charger("5_envois.py")
 
 
 # ---------------------------------------------------------------- relevé
@@ -225,6 +226,16 @@ class Releve:
                 notifier("Messages : terminé" if reussi else "Messages : à regarder", "Le détail est dans le cockpit.")
             return reussi
         self.lancer("messages", travail)
+
+    def lire_commandes(self, tout, adresse, delai):
+        def travail(automate):
+            self.relais = scrap.Relais(adresse + "relais") if adresse else None
+            automate.delai = delai
+            reussi = envois.travailler(automate, self.stop.is_set, self.connexion, self.relais, tout)
+            if self.relais and not self.stop.is_set():
+                notifier("Envois : terminé" if reussi else "Envois : à regarder", "Le détail est dans le cockpit.")
+            return reussi
+        self.lancer("envois", travail)
 
     def _travailler(self, travail):
         moi = threading.get_ident()
@@ -510,6 +521,23 @@ class Cockpit:
             raise Erreur(str(e) if isinstance(e, ValueError) else "Demande illisible.")
         self.releve.vendre("prix" if etapes == ["prix"] or "auto" in etapes else "ventes", etapes, bool(corps.get("tout")), changements,
                            self.adresse if corps.get("fond", True) else "", delai)
+        return self.releve.etat()
+
+    def tableau_envois(self):
+        try:
+            return envois.tableau()
+        except ValueError as e:
+            raise Erreur(str(e))
+
+    def lancer_envois(self, corps):
+        """Lit mes commandes vendues ; rien ne change sur le site."""
+        if sys.platform != "win32":
+            raise Erreur("Les ventes ne se pilotent que sous Windows.")
+        try:
+            delai = min(600, max(10, int(corps.get("delai") or scrap.DELAI_ALERTE)))
+        except (TypeError, ValueError):
+            raise Erreur("Demande illisible.")
+        self.releve.lire_commandes(bool(corps.get("tout")), self.adresse if corps.get("fond", True) else "", delai)
         return self.releve.etat()
 
     def tableau_messages(self, corps):
@@ -819,7 +847,8 @@ class Requete(BaseHTTPRequestHandler):
         if chemin == "/api/releve":
             m = re.search(r"depuis=(\d+)", requete)
             return self.traiter(c.releve.etat, int(m.group(1)) if m else 0)
-        actions = {"/api/etat": c.etat, "/api/vendeurs": c.vendeurs, "/api/frais": c.frais, "/api/corrections": c.corrections, "/api/ventes": c.tableau_ventes}
+        actions = {"/api/etat": c.etat, "/api/vendeurs": c.vendeurs, "/api/frais": c.frais, "/api/corrections": c.corrections, "/api/ventes": c.tableau_ventes,
+                   "/api/envois": c.tableau_envois}
         if chemin in actions:
             return self.traiter(actions[chemin])
         self.envoyer(404, {"erreur": "Page inconnue."})
@@ -837,6 +866,7 @@ class Requete(BaseHTTPRequestHandler):
         c = self.cockpit
         actions = {"/api/listes": c.ajouter_liste, "/api/liste": c.modifier_liste, "/api/releve": c.lancer_releve,
                    "/api/remplir": c.remplir_panier, "/api/ventes/lancer": c.lancer_ventes, "/api/ventes/reglages": c.regler_ventes,
+                   "/api/envois/lancer": c.lancer_envois,
                    "/api/photos/preparer": c.preparer_photo, "/api/photos/noter": c.noter_photo,
                    "/api/messages": c.tableau_messages, "/api/messages/regler": c.regler_messages, "/api/messages/noter": c.noter_messages,
                    "/api/messages/envoyer": c.envoyer_messages, "/api/releve/stop": c.arreter_releve,

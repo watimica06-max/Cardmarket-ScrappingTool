@@ -998,7 +998,7 @@ while ($null -ne ($ligne = [Console]::In.ReadLine())) {
       $n = $e.GetCachedPropertyValue($A::NameProperty)
       if ($n) {
         $v = [string]$e.GetCachedPropertyValue($Valeur::ValueProperty)
-        if ($v -notmatch '/(Users|Products|Login|Account|ShoppingCart|PostGetAction)\b') { $v = '' }
+        if ($v -notmatch '/(Users|Products|Login|Account|ShoppingCart|PostGetAction|Orders)\b') { $v = '' }
         [void]$s.Append($RS + ($n -replace '[\r\n\x1E\x1F]+', ' ') + $FS + ($v -replace '[\r\n\x1E\x1F]+', ' ') + $FS + $e.GetCachedPropertyValue($A::ControlTypeProperty).ProgrammaticName.Substring(12))
       }
     }

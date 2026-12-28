@@ -137,6 +137,10 @@ td.face{border-top:0;padding-top:0}[data-foyer^=face]{text-align:left}td.face ul
 .colis{border-top:1px solid var(--trait);padding:.6rem 0}.colis ul{list-style:none;margin:.3rem 0 0;padding:0}
 .colis li{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:.5rem;align-items:center;padding:.2rem 0}
 .colis li.fait a{opacity:.55}
+.classeur tr.ext th{text-align:left;background:var(--fond);padding:.55rem .75rem;font-size:1rem}.classeur tr.rev th{font-size:.9rem;padding:.3rem .75rem}.classeur td{padding-block:.35rem}.colis-envoi{margin-top:1.4rem}.colis-envoi h3{margin-bottom:.4rem}.papier{display:none}
+@media print{body:has(#vue-envois:not([hidden])){--fond:#fff;--texte:#000;--doux:#444;--trait:#bbb;background:#fff;color:#000;display:block}
+ body:has(#vue-envois:not([hidden])) :is(.menu,.sans-papier,.entete,#n-tableau,#n-manques,#suivi-releve,#message,#n-cartes .onglets,.classeur .mot){display:none!important}
+ #n-cartes{border:0;padding:0;background:#fff;color:#000}#n-cartes a{color:#000;text-decoration:none}#n-cartes .puce{background:none;border:1px solid #777;color:#000}#n-cartes input{color-scheme:light;appearance:auto;accent-color:#555}.papier{display:block}.defile{overflow:visible}.classeur{font-size:.85rem}.classeur tr{break-inside:avoid}.classeur tr.ext{break-after:avoid}.colis-envoi+.colis-envoi{break-before:page}main{padding:0;margin:0;max-width:none}}
 #zone-ventes input[type=number]{width:6rem;text-align:right;font-weight:700;font-size:1.1rem;font-variant-numeric:tabular-nums}
 #s-actions,#m-actions,#k-actions{position:sticky;bottom:0;border-radius:0 0 12px 12px;z-index:1}#m-actions,#k-actions{border-radius:12px}
 #vue-frais td input[type=text],#vue-frais td input[type=number]{width:6.5rem;text-align:right}#vue-frais td:first-child input{width:13rem;text-align:left}#f-lignes td:first-child input{width:20rem}
@@ -160,6 +164,7 @@ td.face{border-top:0;padding-top:0}[data-foyer^=face]{text-align:left}td.face ul
     <span>Vendre</span>
     <button data-vue="ventes">Mes ventes</button>
     <button data-vue="photos">Photos</button>
+    <button data-vue="envois">Envois</button>
     <span>Données</span>
     <button data-vue="releve">Listes et relevé</button>
     <button data-vue="vendeurs">Vendeurs et port</button>
@@ -378,6 +383,18 @@ td.face{border-top:0;padding-top:0}[data-foyer^=face]{text-align:left}td.face ul
     <li>Dans la fenêtre qui s'ouvre, colle le chemin avec Ctrl+V, puis appuie sur Entrée. Clique sur « Edit article ».</li>
     <li>Reviens ici et clique sur « Photo ajoutée ». La prochaine lecture de tes offres le confirmera.</li></ol></details>
   <div id="zone-photos" class="pile"></div>
+</section>
+<section id="vue-envois" hidden>
+  <div class="entete"><h1 id="h-envois">Envois</h1><div class="rang"><span id="n-info" class="doux" role="status"></span>
+    <button class="fort" data-envois="maj">Mettre à jour</button>
+    <button data-envois="tout" title="Relit aussi les commandes déjà lues">Tout relire</button></div></div>
+  <div id="n-manques"></div>
+  <div class="bloc table" id="n-tableau">
+    <div class="haut rang"><span class="rang onglets" id="n-onglets"></span>
+      <input type="search" id="n-texte" class="pousse" style="width:17rem" placeholder="Acheteur, carte ou numéro" aria-label="Filtrer par acheteur, carte ou numéro de commande"></div>
+    <div id="zone-envois"></div>
+  </div>
+  <div class="bloc" id="n-cartes" tabindex="-1"></div>
 </section>
 <section id="vue-ventes" hidden>
   <div class="entete"><h1 id="h-ventes">Mes ventes</h1><div class="rang"><span id="s-info" class="doux" role="status"></span>
@@ -675,7 +692,7 @@ function ouvrirVendeur(nom) {
 }
 const nomVendeur = (nom, texte = nom) => h("button", {type: "button", className: "vendeur", title: t`Toutes les cartes de tes listes chez ${nom}`, onclick: () => ouvrirVendeur(nom)}, texte);
 const surCardmarket = nom => lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(nom)}/Offers/Singles`, "Cardmarket");
-const vues = {colis: () => montrerColis(), panier: () => montrerPanier(), nouveautes: () => montrerNouveautes(), affaires: () => montrerAffaires(), vendeur: () => montrerFiche(), messages: () => montrerMessages(), ecartes: () => montrerEcartes(), releve: null, ventes: () => chargerVentes(), photos: () => chargerVentes(), vendeurs: () => chargerVendeurs(), frais: () => chargerFrais(), reglages: () => dessinerReglages()};
+const vues = {colis: () => montrerColis(), panier: () => montrerPanier(), nouveautes: () => montrerNouveautes(), affaires: () => montrerAffaires(), vendeur: () => montrerFiche(), messages: () => montrerMessages(), ecartes: () => montrerEcartes(), releve: null, ventes: () => chargerVentes(), photos: () => chargerVentes(), envois: () => chargerEnvois(), vendeurs: () => chargerVendeurs(), frais: () => chargerFrais(), reglages: () => dessinerReglages()};
 /* « Précédent » et « Suivant » du navigateur passent d'un écran à l'autre : chaque écran est une étape de l'historique. */
 history.scrollRestoration = "manual";
 function aller(vue, nouvelle = true) {
@@ -1019,13 +1036,14 @@ $$("[data-parcourir]").forEach(b => b.onclick = tenter(async () => {
   } finally { b.disabled = false; }
 }));
 
-const TITRES = {ventes: [t("Lecture de tes ventes"), t("Ventes à jour"), t("Lecture des ventes incomplète : regarde les lignes marquées d'un « ! »")],
+const TITRES = {envois: [t("Lecture de tes commandes"), t("Commandes à jour"), t("Lecture des commandes incomplète : regarde les lignes marquées d'un « ! »")],
+  ventes: [t("Lecture de tes ventes"), t("Ventes à jour"), t("Lecture des ventes incomplète : regarde les lignes marquées d'un « ! »")],
   messages: [t("Envoi des messages"), t("Messages traités"), t("Certains messages ne sont pas partis : regarde les lignes marquées d'un « ! »")],
   prix: [t("Modification des prix"), t("Prix modifiés"), t("Certains prix n'ont pas été modifiés : regarde les lignes marquées d'un « ! »")]};
 let lues = 0, enCours = false, sonde, travail = null;       // travail : dernier état reçu du relevé ou de l'ajout
 function montrerSuivi() {
   const vue = Object.keys(vues).find(v => !$("#vue-" + v).hidden);
-  $("#suivi-releve").hidden = !travail || !travail.n && !travail.en_cours || !({panier: ["panier", "colis", "affaires"], ventes: ["ventes", "photos"], prix: ["ventes"], messages: ["messages"]}[travail.genre] || ["releve"]).includes(vue);
+  $("#suivi-releve").hidden = !travail || !travail.n && !travail.en_cours || !({panier: ["panier", "colis", "affaires"], ventes: ["ventes", "photos"], prix: ["ventes"], envois: ["envois"], messages: ["messages"]}[travail.genre] || ["releve"]).includes(vue);
 }
 /* Coche les cartes que le site a confirmées, une seule fois : tu peux ensuite les décocher. */
 function noterAjouts(r) {
@@ -1077,7 +1095,7 @@ async function suivre() {
     const change = !travail || travail.en_cours !== r.en_cours;
     travail = r; montrerSuivi(); noterAjouts(r);
     $("#barre").max = r.total || 1; $("#barre").value = r.reussi ? r.total || 1 : r.fait;
-    $("#compte-releve").textContent = r.total ? t`${r.fait} sur ${pluriel(r.total, r.genre === "messages" ? t("message") : t("carte"))}` : "";
+    $("#compte-releve").textContent = r.total ? t`${r.fait} sur ${pluriel(r.total, r.genre === "messages" ? t("message") : r.genre === "envois" ? t("page") : t("carte"))}` : "";
     $("#connexion").hidden = !r.connexion;
     $("#blocage").hidden = !r.blocage; $("#reprendre").hidden = !r.reprendre;
     if ($("#blocage-texte").textContent !== r.blocage) $("#blocage-texte").textContent = r.blocage;
@@ -1085,16 +1103,17 @@ async function suivre() {
       : r.en_cours ? t("Relevé en cours") : r.reussi ? t("Relevé terminé") : t("Relevé incomplet");
     boutonsLancer.forEach(x => x.disabled = r.en_cours); $("#stop").hidden = !r.en_cours; $("#stop").disabled = r.arret;
     $("#voyant").className = "petit doux";
-    $("#voyant").textContent = r.en_cours ? t`${{panier: t("Ajout au panier"), ventes: t("Lecture des ventes"), prix: t("Modification des prix"), messages: t("Envoi des messages")}[r.genre] || t("Relevé")} en cours${r.total ? ` : ${r.fait}/${r.total}` : ""}` : "";
+    $("#voyant").textContent = r.en_cours ? t`${{panier: t("Ajout au panier"), ventes: t("Lecture des ventes"), prix: t("Modification des prix"), messages: t("Envoi des messages"), envois: t("Lecture des commandes")}[r.genre] || t("Relevé")} en cours${r.total ? ` : ${r.fait}/${r.total}` : ""}` : "";
     const fini = enCours && !r.en_cours;
     $("#aide-releve").textContent = r.en_cours && !r.connexion && lancement.fond ? t("Une notification te dit quand tu peux faire autre chose, et te rappelle s'il faut revenir.") : "";
     if (fini && !r.reussi) $("#detail-journal").open = true;     // les lignes marquées d'un « ! » s'y trouvent
     enCours = r.en_cours;
     if (fini && r.genre === "panier") dire(r.reussi ? t("Toutes les cartes sont dans ton panier Cardmarket.") : t("Certaines cartes n'ont pas été ajoutées : regarde le journal."));
-    else if (fini && TITRES[r.genre]) { dire(TITRES[r.genre][r.reussi ? 1 : 2] + "."); if (r.genre === "messages") await chargerMessages(); else if (ventes) await chargerVentes(); }
+    else if (fini && TITRES[r.genre]) { dire(TITRES[r.genre][r.reussi ? 1 : 2] + "."); if (r.genre === "messages") await chargerMessages(); else if (r.genre === "envois") await chargerEnvois(); else if (ventes) await chargerVentes(); }
     else if (fini) { dire(r.reussi ? t("Relevé terminé.") : t("Relevé arrêté ou incomplet : regarde le journal.")); await chargerEtat(); }
     if (change && ventes) { dessinerVentes(); dessinerPhotos(); }
     if (change && courrier) dessinerMessages();
+    if (change && envois) dessinerEnvois();
     if (change) { dessinerResultat(); if (resColis) dessinerColis(); if (marche) dessinerPanierAffaires(); }
   } catch (e) { /* le voyant l'indique déjà */ }
   sonde = setTimeout(suivre, enCours ? 1500 : 20000);
@@ -2545,6 +2564,92 @@ function menuVente(o) {
 }
 $("#s-tri").onchange = e => { triS = e.target.value; dessinerVentes(); };
 $("#s-texte").oninput = e => { texteS = e.target.value.trim().toLowerCase(); combienS = 100; dessinerVentes(); };
+
+/* ---------- envois : mes commandes vendues et leurs cartes, rangées comme dans un classeur */
+let envois = null, ongletN = "paid", texteN = "", ensembleN = lire("envois-ensemble", false);
+const cocheesN = new Map();                                    // n° de commande -> cochée ou non ; sans réponse : cochée si elle est à envoyer
+const prisesN = new Set(lire("envois-prises", []));            // « commande|place de la carte » : déjà sorties du classeur
+const ONGLETS_N = {paid: t("À envoyer"), unpaid: t("Non payées"), sent: t("Envoyées")};
+async function chargerEnvois() {
+  envois = await api("envois");
+  const connues = new Set(envois.commandes.flatMap(c => c.cartes.map((x, i) => `${c.id}|${i}`)));
+  if (envois.date) for (const p of prisesN) if (!connues.has(p)) prisesN.delete(p);
+  garder("envois-prises", [...prisesN]); dessinerEnvois();
+}
+$$("[data-envois]").forEach(b => b.onclick = tenter(async () => {
+  await api("envois/lancer", {delai: lancement.delai, fond: lancement.fond, tout: b.dataset.envois === "tout"});
+  lues = 0; $("#journal").textContent = ""; enCours = true; dessinerEnvois(); await suivre(); scrollTo(0, 0);
+}));
+$("#n-texte").oninput = e => { texteN = e.target.value.trim().toLowerCase(); dessinerEnvois(); };
+const jourN = d => d ? new Date(d.replace(" ", "T")).toLocaleDateString(REGION, {day: "2-digit", month: "2-digit"}) : "";
+const ageN = d => Math.max(0, Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d.slice(0, 10) + "T00:00")) / 864e5));
+const montreesN = () => envois.commandes.filter(c => c.statut === ongletN && [c.id, c.acheteur, ...c.adresse, ...c.cartes.map(x => x.nom)].join(" ").toLowerCase().includes(texteN));
+const cocheeN = c => cocheesN.get(c.id) ?? c.statut === "paid";
+const nombreN = c => c.cartes.reduce((s, x) => s + x.quantite, 0);
+const prisesDe = c => c.cartes.reduce((s, x, i) => s + (prisesN.has(`${c.id}|${i}`) ? x.quantite : 0), 0);
+/* Par extension, puis les normales avant les Reverse, puis par numéro croissant. */
+const parClasseur = (a, b) => a.extension.localeCompare(b.extension) || a.reverse - b.reverse || (a.rang < b.rang ? -1 : a.rang > b.rang ? 1 : 0) || a.nom.localeCompare(b.nom) || a.etat.localeCompare(b.etat);
+const cartesDe = commandes => commandes.flatMap(c => c.cartes.map((x, i) => ({...x, commande: c, cle: `${c.id}|${i}`}))).sort(parClasseur);
+async function copierN(texte, dit) { await navigator.clipboard.writeText(texte); dire(dit); }
+function dessinerEnvois() {
+  const tous = envois.commandes, aFaire = tous.filter(c => c.statut === "paid").length, liste = montreesN(), choisies = liste.filter(cocheeN);
+  $("#h-envois").textContent = !envois.date ? t("Envois") : aFaire ? t`${pluriel(aFaire, t("commande"))} à envoyer` : t("Rien à envoyer");
+  $("#n-info").textContent = envois.date ? t`Lu le ${jourN(envois.date)} à ${envois.date.slice(11)}` : t("« Mettre à jour » lit tes commandes sur Cardmarket. Rien ne change sur le site.");
+  $$("[data-envois]").forEach(b => b.disabled = enCours);
+  $("#n-manques").replaceChildren(envois.manques.length ? h("p", {}, t("Lecture incomplète : "), envois.manques.join(" ; "), ".") : "");
+  $("#n-tableau").hidden = !tous.length;
+  $("#n-onglets").replaceChildren(...Object.entries(ONGLETS_N).map(([k, nom]) => h("button", {"aria-pressed": String(k === ongletN), onclick: () => { ongletN = k; dessinerEnvois(); }}, `${nom} ${tous.filter(c => c.statut === k).length}`)));
+  const cocher = oui => () => { liste.forEach(c => cocheesN.set(c.id, oui)); dessinerEnvois(); };
+  $("#zone-envois").replaceChildren(liste.length ? h("div", {}, h("div", {className: "rang petit", style: "padding:0 1.25rem .3rem"}, h("button", {className: "lien", onclick: cocher(true)}, t("Tout cocher")), h("button", {className: "lien", onclick: cocher(false)}, t("Tout décocher"))),
+    h("div", {className: "defile"}, h("table", {}, entete(["", t("Commande"), t("Dates"), t(">Cartes"), t(">Montant"), t("Envoi"), t("Adresse"), ""]), h("tbody", {}, liste.map(ligneEnvoi)))))
+    : h("p", {className: "doux", style: "padding:.5rem 1.25rem 1.25rem"}, t("Aucune commande ici.")));
+  dessinerCartesN(choisies);
+}
+function ligneEnvoi(c) {
+  const d = c.dates, attente = c.statut === "paid" && d.paid ? ageN(d.paid) : null, prises = prisesDe(c), nombre = nombreN(c);
+  return h("tr", {}, h("td", {className: "coche"}, h("input", {type: "checkbox", checked: cocheeN(c), "data-foyer": "envoi" + c.id, "aria-label": t`Préparer la commande de ${c.acheteur}`, onchange: e => { cocheesN.set(c.id, e.target.checked); enGardantFoyer(dessinerEnvois); }})),
+    h("td", {}, h("strong", {}, lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(c.acheteur)}`, c.acheteur || "?")), h("div", {className: "petit"}, lien(c.lien, "#" + c.id)), c.manque ? h("div", {className: "petit erreur"}, tS(c.manque)) : ""),
+    h("td", {className: "petit", style: "white-space:nowrap"}, d.paid ? h("div", {title: d.paid}, t`Payée le ${jourN(d.paid)}`) : d.unpaid ? h("div", {title: d.unpaid}, t`Commandée le ${jourN(d.unpaid)}`) : "", d.sent ? h("div", {title: d.sent}, t`Envoyée le ${jourN(d.sent)}`) : "",
+      attente !== null ? h("span", {className: "puce" + (attente > 2 ? " attention" : "")}, attente ? t`depuis ${pluriel(attente, t("jour"))}` : t("aujourd'hui")) : ""),
+    h("td", {className: "n"}, String(nombre), prises ? h("div", {className: "doux petit"}, prises === nombre ? t("toutes sorties") : t`${prises} sorties`) : ""),
+    h("td", {className: "n"}, c.total === null ? "–" : h("strong", {}, euros(c.total)), c.valeur === null ? "" : h("div", {className: "doux petit"}, t`cartes ${euros(c.valeur)}`), c.port === null ? "" : h("div", {className: "doux petit"}, t`port ${euros(c.port)}`)),
+    h("td", {className: "petit"}, c.methode || "–", c.poids ? ` (${c.poids})` : "", h("div", {className: "rang", style: "gap:.3rem;margin-top:.2rem"}, c.suivi === null ? "" : h("span", {className: "puce" + (c.suivi ? " attention" : "")}, c.suivi ? t("suivi") : t("sans suivi")), c.garantie ? h("span", {className: "puce attention"}, t("Trustee")) : "")),
+    h("td", {className: "petit"}, c.adresse.length ? [...c.adresse.map(l => h("div", {}, l)), h("button", {className: "lien", "aria-label": t`Copier l'adresse de ${c.acheteur}`, onclick: tenter(() => copierN(c.adresse.join("\n"), t("Adresse copiée.")))}, t("Copier"))] : "–"),
+    h("td", {}, h("button", {className: "petit", onclick: () => { envois.commandes.forEach(x => x.statut === c.statut && cocheesN.set(x.id, x === c)); dessinerEnvois(); $("#n-cartes").scrollIntoView(); $("#n-cartes").focus({preventScroll: true}); }}, t("Ses cartes seulement"))));
+}
+function tableCartesN(cartes, avecCommande) {
+  const lignes = [], colonnes = avecCommande ? 9 : 8;
+  let ext = null, rev = null;
+  for (const x of cartes) {
+    if (x.extension !== ext) {
+      ext = x.extension; rev = false;
+      const ici = cartes.filter(y => y.extension === ext);
+      lignes.push(h("tr", {className: "ext"}, h("th", {colSpan: colonnes, scope: "colgroup"}, ext, x.code ? h("span", {className: "doux"}, ` ${x.code}`) : "", h("span", {className: "doux petit"}, ` ${pluriel(ici.reduce((s, y) => s + y.quantite, 0), t("carte"))}`))));
+    }
+    if (x.reverse !== rev) { rev = x.reverse; lignes.push(h("tr", {className: "ext rev"}, h("th", {colSpan: colonnes, scope: "colgroup"}, "Reverse"))); }
+    lignes.push(h("tr", {className: prisesN.has(x.cle) ? "fait" : ""}, h("td", {className: "coche"}, h("input", {type: "checkbox", checked: prisesN.has(x.cle), "data-foyer": "prise" + x.cle, "aria-label": t`${x.nom} sortie du classeur`, onchange: e => {
+        e.target.checked ? prisesN.add(x.cle) : prisesN.delete(x.cle); garder("envois-prises", [...prisesN]); enGardantFoyer(dessinerEnvois); }})),
+      h("td", {className: "n"}, x.numero), h("td", {}, x.quantite > 1 ? h("strong", {}, `${x.quantite} × `) : "", lien(x.lien, x.nom), x.special ? h("span", {className: "puce attention", style: "margin-left:.4rem"}, x.special) : "", x.commentaire ? h("div", {className: "doux petit mot"}, x.commentaire) : ""),
+      h("td", {}, x.reverse ? h("span", {className: "puce attention"}, "Reverse") : ""), h("td", {}, x.etat), h("td", {}, t(x.langue)), h("td", {className: "petit doux"}, x.rarete), h("td", {className: "n"}, euros(x.prix)),
+      avecCommande ? h("td", {className: "petit"}, x.commande.acheteur) : ""));
+  }
+  return h("div", {className: "defile"}, h("table", {className: "classeur"}, entete(["", t(">N°"), t("Carte"), t("Version"), t("État"), t("Langue"), t("Rareté"), t(">Prix"), ...(avecCommande ? [t("Pour")] : [])]), h("tbody", {}, lignes)));
+}
+function dessinerCartesN(choisies) {
+  const nombre = choisies.reduce((s, c) => s + nombreN(c), 0), prises = choisies.reduce((s, c) => s + prisesDe(c), 0), plusieurs = choisies.length > 1;
+  $("#n-cartes").hidden = !envois.commandes.length;
+  const copier = tenter(() => {
+    const net = v => String(v).replace(/\s+/g, " "), colonnes = [t("Extension"), t("Code"), t("Numéro"), t("Carte"), "Reverse", t("État"), t("Langue"), t("Quantité"), t("Prix"), t("Acheteur"), t("Commande")];
+    const groupes = ensembleN ? [choisies] : choisies.map(c => [c]);
+    return copierN([colonnes, ...groupes.flatMap(cartesDe).map(x => [x.extension, x.code, x.numero, x.nom, x.reverse ? t("oui") : t("non"), x.etat, t(x.langue), x.quantite, x.prix.toLocaleString(REGION, {useGrouping: false, minimumFractionDigits: 2}), x.commande.acheteur, x.commande.id])].map(l => l.map(net).join("\t")).join("\n"), t("Liste copiée : colle-la dans Excel."));
+  });
+  const mode = (valeur, nom) => h("button", {"aria-pressed": String(ensembleN === valeur), onclick: () => { ensembleN = valeur; garder("envois-ensemble", valeur); dessinerEnvois(); }}, nom);
+  $("#n-cartes").replaceChildren(h("div", {className: "rang"}, h("h2", {}, t("Cartes à préparer")), h("span", {className: "doux"}, choisies.length ? t`${pluriel(nombre, t("carte"))} pour ${pluriel(choisies.length, t("commande"))}, ${prises} déjà sorties` : t("Coche une commande ci-dessus.")),
+      plusieurs ? h("span", {className: "rang onglets"}, mode(false, t("Commande par commande")), mode(true, t("Toutes ensemble"))) : "",
+      choisies.length ? h("span", {className: "rang pousse sans-papier"}, h("button", {onclick: copier}, t("Copier pour Excel")), h("button", {onclick: () => print()}, t("Imprimer"))) : ""),
+    ...(!choisies.length ? [] : plusieurs && ensembleN ? [tableCartesN(cartesDe(choisies), true)] : choisies.map(c => h("div", {className: "colis-envoi"},
+      h("h3", {}, c.acheteur, h("span", {className: "doux petit"}, ` #${c.id}, ${pluriel(nombreN(c), t("carte"))}${c.methode ? ", " + c.methode : ""}`)), h("p", {className: "papier petit"}, c.adresse.join(", ")), tableCartesN(cartesDe([c]), false)))));
+}
 
 /* ---------- photos : mes offres chères qui n'en ont pas */
 let photosMin = lire("photos-min", 10), texteP = "", combienP = 40;

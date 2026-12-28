@@ -26,6 +26,7 @@ Il relève les offres de tes listes Wants, calcule le panier le moins cher port 
 
 - **Mes ventes** : compare chacune de tes offres au marché, conseille un prix et le modifie sur le site.
 - **Photos** : repère tes offres chères sans photo et prépare l'image à ajouter, recto et verso côte à côte.
+- **Envois** : lit tes commandes non payées, payées et envoyées, et range leurs cartes par extension, normales puis Reverse, par numéro.
 
 **Pour régler**
 
@@ -143,6 +144,7 @@ Le relevé s'appuie sur la mise en page de Cardmarket : si le site change, il pe
 | `pays.py` | Réglages personnels, pays et frais de port |
 | `3_ventes.py` | Lecture de tes offres, prix conseillés et modification sur le site |
 | `4_messages.py` | Messages aux vendeurs : modèles, suivi et envoi |
+| `5_envois.py` | Lecture de tes commandes vendues et liste des cartes à préparer |
 
 ---
 

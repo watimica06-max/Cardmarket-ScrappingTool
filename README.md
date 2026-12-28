@@ -26,6 +26,7 @@ It scans the offers for your Wants lists, works out the cheapest basket with shi
 
 - **My sales**: compares each of your offers with the market, suggests a price and changes it on the site.
 - **Photos**: finds your expensive offers without a photo and prepares the image to add, front and back side by side.
+- **Shipments**: reads your unpaid, paid and sent orders, and sorts their cards by set, normal then Reverse, by number.
 
 **To set up**
 
@@ -145,6 +146,7 @@ The code and its comments are in French. `anglais.json` holds the English texts.
 | `pays.py` | Personal settings, countries and shipping costs |
 | `3_ventes.py` | Reads your offers, suggests prices and changes them on the site |
 | `4_messages.py` | Messages to sellers: templates, tracking and sending |
+| `5_envois.py` | Reads the orders you sold and lists the cards to prepare |
 
 ---
 
