@@ -30,6 +30,7 @@ def _charger(nom, fichier):
     return module
 
 
+import logos                                   # noqa: E402
 ventes = _charger("envois_ventes", "3_ventes.py")
 scrap = ventes.scrap
 
@@ -203,6 +204,7 @@ def attendre_stable(automate, page, pause, lire_page, complete):
 
 def relever(automate, relais, pause, tout=False):
     """Lit les trois pages de commandes, puis les commandes nouvelles ou qui ont avancé. Renvoie vrai si tout est lu."""
+    logos.completer()
     avant, manques, vues = lire()["commandes"], [], {}
     commandes = dict(avant)
     pages, faites, ratees = [page_liste(s, 1) for s in STATUTS], [0], set()

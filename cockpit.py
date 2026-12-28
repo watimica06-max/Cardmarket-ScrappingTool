@@ -46,7 +46,7 @@ _numeros = count(1)
 
 def version():
     """Change dès que le programme est modifié : le cockpit déjà ouvert sait alors qu'il doit redémarrer."""
-    return ",".join(str((RACINE / f).stat().st_mtime_ns) for f in ("cockpit.py", "1_scrap_listings.py", "3_ventes.py", "4_messages.py", "5_envois.py", "pays.py"))
+    return ",".join(str((RACINE / f).stat().st_mtime_ns) for f in ("cockpit.py", "1_scrap_listings.py", "3_ventes.py", "4_messages.py", "5_envois.py", "logos.py", "pays.py"))
 
 
 VERSION = version()
@@ -101,6 +101,7 @@ scrap = charger("1_scrap_listings.py")
 ventes = charger("3_ventes.py")
 messages = charger("4_messages.py")
 envois = charger("5_envois.py")
+logos = envois.logos
 
 
 # ---------------------------------------------------------------- relevé
@@ -688,6 +689,11 @@ class Cockpit:
         except (KeyError, TypeError, ValueError, SystemExit) as e:
             raise Erreur(str(e))
 
+    def chez(self, corps):
+        """Les offres d'une carte chez les vendeurs de mes autres colis."""
+        noms = [str(v)[:100] for v in corps.get("vendeurs") or []][:500]
+        return self._acheter(corps, lambda o, config, reglages: o.chez(config, reglages, str(corps.get("lien") or ""), noms))
+
     def corrections(self):
         try:
             return {"corrections": charger("2_optimiser_panier.py").lire_corrections()}
@@ -842,13 +848,18 @@ class Requete(BaseHTTPRequestHandler):
                 return self.envoyer(200, (ventes.PHOTOS / chemin.rsplit("/", 1)[1]).read_bytes(), "image/jpeg")
             except OSError:
                 return self.envoyer(404, {"erreur": "Page inconnue."})
+        if chemin == "/logos/expicons.png":
+            try:
+                return self.envoyer(200, logos.IMAGE.read_bytes(), "image/png")
+            except OSError:
+                return self.envoyer(404, {"erreur": "Page inconnue."})
         if chemin == "/api/ping":
             return self.traiter(lambda: {"cockpit": str(RACINE), "version": VERSION})
         if chemin == "/api/releve":
             m = re.search(r"depuis=(\d+)", requete)
             return self.traiter(c.releve.etat, int(m.group(1)) if m else 0)
         actions = {"/api/etat": c.etat, "/api/vendeurs": c.vendeurs, "/api/frais": c.frais, "/api/corrections": c.corrections, "/api/ventes": c.tableau_ventes,
-                   "/api/envois": c.tableau_envois}
+                   "/api/envois": c.tableau_envois, "/api/logos": lambda: {"positions": logos.positions()}}
         if chemin in actions:
             return self.traiter(actions[chemin])
         self.envoyer(404, {"erreur": "Page inconnue."})
@@ -872,7 +883,7 @@ class Requete(BaseHTTPRequestHandler):
                    "/api/messages/envoyer": c.envoyer_messages, "/api/releve/stop": c.arreter_releve,
                    "/api/releve/reprendre": c.reprendre,
                    "/api/releve/connecte": c.confirmer_connexion, "/api/parcourir": c.parcourir, "/api/panier": c.panier,
-                   "/api/affaires": c.affaires, "/api/colis": c.colis, "/api/vendeur": c.vendeur, "/api/nouveautes": c.nouveautes, "/api/historique": c.historique, "/api/correction": c.corriger,
+                   "/api/affaires": c.affaires, "/api/colis": c.colis, "/api/vendeur": c.vendeur, "/api/chez": c.chez, "/api/nouveautes": c.nouveautes, "/api/historique": c.historique, "/api/correction": c.corriger,
                    "/api/vendeurs": c.corriger_vendeur, "/api/frais": c.enregistrer_frais, "/api/quitter": self.quitter,
                    "/api/redemarrer": self.redemarrer, "/api/langue": c.choisir_langue, "/api/reglages": c.regler,
                    "/api/ports": c.ports, "/api/ports/charger": c.charger_ports}

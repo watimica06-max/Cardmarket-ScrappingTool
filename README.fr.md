@@ -145,6 +145,7 @@ Le relevé s'appuie sur la mise en page de Cardmarket : si le site change, il pe
 | `3_ventes.py` | Lecture de tes offres, prix conseillés et modification sur le site |
 | `4_messages.py` | Messages aux vendeurs : modèles, suivi et envoi |
 | `5_envois.py` | Lecture de tes commandes vendues et liste des cartes à préparer |
+| `logos.py` | Logos des séries, gardés sur ton PC. Pour les avoir tous, enregistre la page des extensions de Cardmarket dans le dossier du programme |
 
 ---
 

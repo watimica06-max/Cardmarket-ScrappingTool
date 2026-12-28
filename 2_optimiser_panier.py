@@ -1033,6 +1033,15 @@ def vendeur(config, reglages, nom):
             "pays": pays_vendeur(nom), "tranches": tranches(m.frais, nom), "offres": resultat, "vendeurs": noms}
 
 
+def chez(config, reglages, lien, vendeurs):
+    """Les offres d'une carte chez ces vendeurs, de la moins chère à la plus chère ; les cartes abîmées n'y sont pas."""
+    m, voulus = _marche(config, reglages), {v.lower() for v in vendeurs}
+    cle = lien.split("?")[0], bool(re.search(r"isReverseHolo=Y", lien, re.I))
+    return {"voulue": m.quantites.get(cle, 1), "offres": [
+        {"vendeur": o.vendeur, "lien": m.cartes[o.carte].lien, "etat": o.etat, "langue": o.langue, "reverse": o.reverse, "prix": o.prix, "stock": o.stock,
+         "commentaire": o.commentaire, "verif": o.verif, "releve": o.releve} for o in m.groupes.get(cle, []) if o.vendeur.lower() in voulus]}
+
+
 def historique_carte(lien):
     """Le prix le plus bas de chaque état à chaque relevé de cette carte : {"dates": [...], "series": [{etat, reverse, prix: [...]}]}"""
     releves, offres = _lire_historique()
