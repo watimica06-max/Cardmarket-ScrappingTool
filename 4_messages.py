@@ -175,7 +175,7 @@ def _presences(jetons, texte):
     return [page.count(_simple(l)) for l in texte.split("\n") if l.strip()]
 
 
-def envoyer_un(automate, page, m, pause, essai):
+def envoyer_un(automate, page, m, pause):
     """Écrit à un vendeur, sa conversation déjà affichée. Renvoie (état à retenir ou "", ce qui s'est passé)."""
     vendeur, fin = m["vendeur"], time.monotonic() + 12
     time.sleep(scrap.PAGE_PRETE)               # les scripts du site se chargent
@@ -203,9 +203,6 @@ def envoyer_un(automate, page, m, pause, essai):
             return "", "le texte n'est pas passé dans le champ"
         pause()
         champ = sys_.courrier(hwnd)
-    if essai:
-        sys_.courrier(hwnd, "")
-        return "", "essai : message écrit puis effacé, rien d'envoyé"
     if sys_.envoyer_courrier(hwnd, texte) is False:
         return "", "le bouton « Send » n'a pas répondu"
     fin = time.monotonic() + CONFIRMATION
@@ -219,7 +216,7 @@ def envoyer_un(automate, page, m, pause, essai):
     return "incertain", "non confirmé par le site : regarde la conversation"
 
 
-def travailler(messages, automate, arret, connexion, relais, essai=False, suivi=None):
+def travailler(messages, automate, arret, connexion, relais, suivi=None):
     """Envoie ces messages l'un après l'autre. Renvoie vrai s'ils sont tous passés."""
     def pause():
         if arret():
@@ -233,11 +230,11 @@ def travailler(messages, automate, arret, connexion, relais, essai=False, suivi=
     def faire(p, attendre):
         m = p.objet
         print(f"[{compte['traites'] + 1}/{nombre}] {m['vendeur']}")
-        etat, resultat = envoyer_un(automate, p, m, attendre, essai) if attendre else ("", "page illisible")
+        etat, resultat = envoyer_un(automate, p, m, attendre) if attendre else ("", "page illisible")
         if etat:
             noter(m["cartes"], etat)
         compte["traites"] += 1
-        reussi = etat == "envoyé" or essai and resultat.startswith("essai")
+        reussi = etat == "envoyé"
         compte["faits"] += reussi
         print(f"  {'' if reussi else '! '}{resultat[0].upper() + resultat[1:]}")
         if suivi:
@@ -251,7 +248,7 @@ def travailler(messages, automate, arret, connexion, relais, essai=False, suivi=
     try:
         scrap.ouvrir_session(automate, connexion, pause)
         ventes.visiter(pages, faire, automate, relais, pause, "L'envoi des messages")
-        print(f"\n{compte['faits']} message(s) sur {nombre} " + ("essayé(s), rien n'a été envoyé." if essai else "envoyé(s)."))
+        print(f"\n{compte['faits']} message(s) sur {nombre} envoyé(s).")
     except KeyboardInterrupt:
         print("\nArrêté.")
     finally:

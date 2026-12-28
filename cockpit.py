@@ -199,7 +199,7 @@ class Releve:
             return reussi
         self.lancer("panier", travail)
 
-    def vendre(self, genre, etapes, tout, changements, essai, adresse, delai):
+    def vendre(self, genre, etapes, tout, changements, adresse, delai):
         """genre : « ventes » (lectures) ou « prix » (modifications)."""
         def suivi(offre, nouveau, resultat):
             self.ajouts.append({"n": offre["n"], "nouveau": nouveau, "resultat": resultat})
@@ -207,20 +207,20 @@ class Releve:
         def travail(automate):
             self.relais = scrap.Relais(adresse + "relais") if adresse else None
             automate.delai = delai
-            reussi = ventes.travailler(etapes, automate, self.stop.is_set, self.connexion, self.relais, tout, changements, essai, suivi)
+            reussi = ventes.travailler(etapes, automate, self.stop.is_set, self.connexion, self.relais, tout, changements, suivi)
             if self.relais and not self.stop.is_set():
                 notifier("Mes ventes : terminé" if reussi else "Mes ventes : à regarder", "Le détail est dans le cockpit.")
             return reussi
         self.lancer(genre, travail)
 
-    def ecrire_aux_vendeurs(self, liste, essai, adresse, delai):
+    def ecrire_aux_vendeurs(self, liste, adresse, delai):
         def suivi(vendeur, resultat):
             self.ajouts.append({"vendeur": vendeur, "resultat": resultat})
 
         def travail(automate):
             self.relais = scrap.Relais(adresse + "relais") if adresse else None
             automate.delai = delai
-            reussi = messages.travailler(liste, automate, self.stop.is_set, self.connexion, self.relais, essai, suivi)
+            reussi = messages.travailler(liste, automate, self.stop.is_set, self.connexion, self.relais, suivi)
             if self.relais and not self.stop.is_set():
                 notifier("Messages : terminé" if reussi else "Messages : à regarder", "Le détail est dans le cockpit.")
             return reussi
@@ -278,6 +278,12 @@ def choisir_chemin(genre):
 
 
 # ---------------------------------------------------------------- données
+
+def refuser_essai(corps):
+    """Une page ouverte avant la fin des essais à blanc demande encore « essai » : ne rien enregistrer pour de vrai à sa place."""
+    if corps.get("essai"):
+        raise Erreur("Les essais n'existent plus : recharge la page.")
+
 
 class Cockpit:
     def __init__(self, sortie):
@@ -466,6 +472,7 @@ class Cockpit:
         """Relève mes offres et leur marché, ou modifie les prix choisis dans la page."""
         if sys.platform != "win32":
             raise Erreur("Les ventes ne se pilotent que sous Windows.")
+        refuser_essai(corps)
         etapes = corps.get("etapes")
         if etapes not in (["stock"], ["marche"], ["stock", "marche"], ["prix"], ["stock", "marche", "auto"]):
             raise Erreur("Étapes inconnues.")
@@ -483,7 +490,7 @@ class Cockpit:
         except (KeyError, TypeError, ValueError) as e:
             raise Erreur(str(e) if isinstance(e, ValueError) else "Demande illisible.")
         self.releve.vendre("prix" if etapes == ["prix"] or "auto" in etapes else "ventes", etapes, bool(corps.get("tout")), changements,
-                           bool(corps.get("essai")), self.adresse if corps.get("fond", True) else "", delai)
+                           self.adresse if corps.get("fond", True) else "", delai)
         return self.releve.etat()
 
     def tableau_messages(self, corps):
@@ -510,6 +517,7 @@ class Cockpit:
     def envoyer_messages(self, corps):
         if sys.platform != "win32":
             raise Erreur("Les messages ne partent que sous Windows.")
+        refuser_essai(corps)
         try:
             delai = min(600, max(10, int(corps.get("delai") or scrap.DELAI_ALERTE)))
             liste = messages.verifier(corps.get("messages") or [])
@@ -517,7 +525,7 @@ class Cockpit:
             raise Erreur(str(e) if isinstance(e, ValueError) else "Demande illisible.")
         if not liste:
             raise Erreur("Aucun message à envoyer.")
-        self.releve.ecrire_aux_vendeurs(liste, bool(corps.get("essai")), self.adresse if corps.get("fond", True) else "", delai)
+        self.releve.ecrire_aux_vendeurs(liste, self.adresse if corps.get("fond", True) else "", delai)
         return self.releve.etat()
 
     def arreter_releve(self, corps):

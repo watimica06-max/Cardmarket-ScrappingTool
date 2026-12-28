@@ -643,7 +643,7 @@ def semblables(jetons, o, prix):
             and x["stock"] == o["quantite"] and x["commentaire"] == scrap.propre(o["commentaire"]) and x["special"] == o["special"] and abs(x["prix"] - prix) < 0.005]
 
 
-def changer(automate, page, c, pause, essai):
+def changer(automate, page, c, pause):
     """Modifie le prix d'une offre sur la page de sa carte, déjà affichée. Renvoie "modifié", ou ce qui l'a empêché."""
     o, fin = c.offre, time.monotonic() + 8
     time.sleep(scrap.PAGE_PRETE)               # les scripts du site se chargent
@@ -680,8 +680,6 @@ def changer(automate, page, c, pause, essai):
             return "le nouveau prix n'est pas passé dans le formulaire"
         pause()
         f = sys_.formulaire(hwnd)
-    if essai:
-        return "essai : formulaire rempli, rien d'enregistré"
     if sys_.valider_formulaire(hwnd, c.nouveau) is False:
         return "le bouton « Edit article » n'a pas répondu"
     fin = time.monotonic() + CONFIRMATION
@@ -694,7 +692,7 @@ def changer(automate, page, c, pause, essai):
     return "non confirmé par le site : vérifie cette offre"
 
 
-def modifier_prix(changements, automate, relais, pause, essai=False, suivi=None):
+def modifier_prix(changements, automate, relais, pause, suivi=None):
     """Applique ces changements. Renvoie vrai s'ils sont tous passés."""
     pages = [Page(c.offre["nom"], c.offre["chemin"], c.offre["lien"], c) for c in changements]
     nombre, compte = len(pages), {"faits": 0, "doutes": 0, "traites": 0}
@@ -702,14 +700,13 @@ def modifier_prix(changements, automate, relais, pause, essai=False, suivi=None)
     def faire(p, attendre):
         c, o = p.objet, p.objet.offre
         print(f"[{compte['traites'] + 1}/{nombre}] {o['nom']} {o['etat']}{' Reverse' if o['reverse'] else ''} : {o['prix']:.2f} € -> {c.nouveau:.2f} €")
-        resultat = changer(automate, p, c, attendre, essai) if attendre else "page illisible"
+        resultat = changer(automate, p, c, attendre) if attendre else "page illisible"
         compte["traites"] += 1
-        reussi = resultat == "modifié" or essai and resultat.startswith("essai")
+        reussi = resultat == "modifié"
         compte["faits"] += reussi
         compte["doutes"] = compte["doutes"] + 1 if re.search("non confirmé|ne ressemble pas", resultat) else 0
         print(f"  {'' if reussi else '! '}{resultat[0].upper() + resultat[1:]}")
-        if not essai:
-            noter_modification(o, c.nouveau, resultat)
+        noter_modification(o, c.nouveau, resultat)
         if resultat == "modifié":
             stock = lire_json(STOCK, {})
             for x in stock.get("offres", []):
@@ -723,13 +720,13 @@ def modifier_prix(changements, automate, relais, pause, essai=False, suivi=None)
             del pages[1:]
 
     visiter(pages, faire, automate, relais, pause, "La modification des prix")
-    print(f"\n{compte['faits']} offre(s) sur {nombre} " + ("essayée(s), rien n'a été enregistré." if essai else "modifiée(s)."))
+    print(f"\n{compte['faits']} offre(s) sur {nombre} modifiée(s).")
     return compte["faits"] == nombre
 
 
 # ---------------------------------------------------------------- travail demandé par le cockpit
 
-def travailler(etapes, automate, arret, connexion, relais, tout=False, changements=(), essai=False, suivi=None):
+def travailler(etapes, automate, arret, connexion, relais, tout=False, changements=(), suivi=None):
     """
     etapes : parmi « stock », « marche », « prix » (changements choisis) et « auto » (tous les conseils sûrs). Une étape ratée
     arrête les modifications automatiques. Renvoie vrai si tout est fait.
@@ -749,13 +746,13 @@ def travailler(etapes, automate, arret, connexion, relais, tout=False, changemen
             elif etape == "marche":
                 reussi = relever_marche(automate, relais, pause, tout) and reussi
             elif etape == "prix":
-                reussi = modifier_prix(list(changements), automate, relais, pause, essai, suivi) and reussi
+                reussi = modifier_prix(list(changements), automate, relais, pause, suivi) and reussi
             elif not reussi:
                 print("! Relevé incomplet : je ne modifie aucun prix tout seul. Regarde les conseils et choisis.")
             else:
                 surs = [Changement(o, o["cible"]) for o in tableau()["offres"] if o["avis"] in ("baisser", "monter")]
                 print(f"{len(surs)} prix à modifier." if surs else "Aucun prix à modifier.")
-                reussi = not surs or modifier_prix(surs, automate, relais, pause, False, suivi)
+                reussi = not surs or modifier_prix(surs, automate, relais, pause, suivi)
     except KeyboardInterrupt:
         print("\nArrêté.")
         reussi = False

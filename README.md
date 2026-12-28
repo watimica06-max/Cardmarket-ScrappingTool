@@ -78,7 +78,7 @@ Click a seller name to see their other cards. **Add to the parcel** forces a car
 
 A card completes a parcel when it costs at least 10% less than the same card elsewhere, in the same condition or better, shipping included. If a copy in worse condition is a better buy, the card is not added automatically: the seller page marks it **Your call** and explains why. A link on each parcel shows how many cards are waiting for your decision.
 
-The cockpit can add the cards to your Cardmarket cart, in the background after the first two pages. It never places the order.
+The cockpit can add the cards of one parcel, or of all selected parcels, to your Cardmarket cart, in the background after the first two pages. It never places the order.
 
 If a photo or a message from the seller changes things, the **Correct** menu skips the offer or fixes its condition. The correction applies everywhere and survives a new scan. While you wait for an answer, **Tag as “to check”** marks the offer, and a filter shows the parcels concerned.
 
@@ -93,8 +93,7 @@ Your choices show at once, but parcels are only recalculated with **Run the calc
 1. Tag doubtful cards as **“to check”**: the **Messages** module prepares one message per seller, with the list of cards.
 2. The language follows the seller's country: French, German, Spanish or Italian, and English for other countries. You can change it for one seller.
 3. Edit the default message for each language, or only the one for a given seller. `{prenom}` becomes the first name shown by Cardmarket.
-4. Start a **Dry run** on one seller: the message is written in the conversation, then cleared.
-5. Click **Send** and confirm. The cards move to **Waiting for a reply**, where you correct their condition once the photo arrives.
+4. Click **Send** and confirm. The cards move to **Waiting for a reply**, where you correct their condition once the photo arrives.
 
 A message already in the conversation is not sent again, and everything stops if the site does not confirm a message.
 
@@ -103,8 +102,7 @@ A message already in the conversation is not sent again, and everything stops if
 1. In **My sales**, click **Update**: the cockpit reads your offers, then the page of each card.
 2. Choose the cards to align: price, set, condition, language, rarity, Reverse.
 3. Choose the target price and the safeguards. A large drop or a large rise goes to **To check**.
-4. Tick a single card and start a **Dry run**: the form is filled in but not submitted.
-5. If the result looks right, click **Change** and check that card on the site before going further.
+4. The first time, tick a single card, click **Change** and check it on the site before going further.
 
 ![My sales: suggested prices and safeguards](docs/images/en/ventes.png)
 

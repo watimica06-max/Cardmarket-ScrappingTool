@@ -78,7 +78,7 @@ Clique sur le nom d'un vendeur pour voir ses autres cartes. **Ajouter au colis**
 
 Une carte complète un colis si elle coûte au moins 10 % de moins que la même carte ailleurs, au même état ou mieux, port compris. Si un exemplaire en moins bon état est plus avantageux, elle n'est pas ajoutée d'office : la page du vendeur l'affiche **À toi de trancher** et explique pourquoi. Un lien sur chaque colis indique combien de cartes attendent ta décision.
 
-Le cockpit peut ajouter les cartes à ton panier Cardmarket, en arrière-plan après les deux premières pages. Il ne passe jamais la commande.
+Le cockpit peut ajouter les cartes d'un colis, ou de tous les colis sélectionnés, à ton panier Cardmarket, en arrière-plan après les deux premières pages. Il ne passe jamais la commande.
 
 Si une photo ou un message du vendeur change la donne, le menu **Corriger** écarte l'offre ou rectifie son état. La correction vaut partout et reste après un nouveau relevé. En attendant une réponse, **Marquer « à vérifier »** pose un repère sur l'offre, et un filtre montre les colis concernés.
 
@@ -93,8 +93,7 @@ Tes choix s'affichent aussitôt, mais les colis ne se recalculent qu'avec **Rela
 1. Marque les cartes douteuses **« à vérifier »** : le module **Messages** prépare un message par vendeur, avec la liste des cartes.
 2. La langue suit le pays du vendeur : français, allemand, espagnol ou italien, et anglais pour les autres pays. Tu peux la changer pour un vendeur.
 3. Modifie le message par défaut de chaque langue, ou seulement celui d'un vendeur. `{prenom}` devient le prénom affiché par Cardmarket.
-4. Lance **Essai sans envoyer** sur un vendeur : le message est écrit dans la conversation, puis effacé.
-5. Clique sur **Envoyer** et confirme. Les cartes passent dans **En attente de réponse**, où tu corriges leur état quand la photo arrive.
+4. Clique sur **Envoyer** et confirme. Les cartes passent dans **En attente de réponse**, où tu corriges leur état quand la photo arrive.
 
 Un message déjà présent dans la conversation n'est pas renvoyé, et tout s'arrête si le site ne confirme pas un envoi.
 
@@ -103,8 +102,7 @@ Un message déjà présent dans la conversation n'est pas renvoyé, et tout s'ar
 1. Dans **Mes ventes**, clique sur **Mettre à jour** : le cockpit lit tes offres, puis la page de chaque carte.
 2. Choisis les cartes à aligner : prix, extension, état, langue, rareté, Reverse.
 3. Choisis le prix visé et les garde-fous. Une forte baisse ou une forte hausse passe dans **À vérifier**.
-4. Coche une seule carte et lance **Essai sans enregistrer** : le formulaire est rempli, mais pas validé.
-5. Si le résultat te convient, clique sur **Modifier** et vérifie cette carte sur le site avant de continuer.
+4. La première fois, coche une seule carte, clique sur **Modifier** et vérifie-la sur le site avant de continuer.
 
 ![Mes ventes : prix conseillés et garde-fous](docs/images/fr/ventes.png)
 
