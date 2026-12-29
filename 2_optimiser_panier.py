@@ -284,7 +284,7 @@ def lire_listings():
                 etat, verif = "PO", etat
             offres.append(Offre(i, o["Vendeur"], etat, o["Langue"], o["Reverse"] == "oui", prix, int(o["Stock"] or 1), o["Relevé le"],
                                 commentaire, verif))
-    alertes += [f"{n} offre(s) sans frais de port connus ({lieux.PAYS.get(p, (0, p))[1]}) : charge les tarifs dans « Vendeurs et port »"
+    alertes += [f"{n} offre(s) sans frais de port connus ({lieux.PAYS.get(p, (0, p))[1]}) : charge les tarifs dans « Frais de port »"
                 for p, n in sans_tarif.most_common()]
     return cartes, offres, alertes
 

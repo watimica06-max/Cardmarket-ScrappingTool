@@ -29,7 +29,6 @@
   "rien d'utile": "nothing useful",
   "Voir ce colis": "See this parcel",
   "{0} offres affichées sur {1}.": "{0} of {1} offers shown.",
-  "Économie : ce que la carte te coûterait ailleurs à état égal, part de port comprise, moins son prix ici. Elle ne compte que si tu veux vraiment la carte. Les autres cartes suivent tes réglages de « Colis à prendre ». Une offre dont le commentaire annonce un défaut n'est pas montrée.": "Saving: what the card would cost elsewhere in equal condition, share of shipping included, minus its price here. It only counts if you really want the card. The other cards follow your “Parcels to buy” settings. Offers whose comment mentions a defect are not shown.",
   "Aucun envoi n'accepte cette carte chez : {0}.": "No shipping method accepts this card from: {0}.",
   "En plus de ton colis gardé de {0}. ": "On top of your kept parcel of {0}. ",
   "Ajouter à ce colis gardé": "Add to this kept parcel",
@@ -106,7 +105,6 @@
   "rien": "nothing",
   "pareil": "same",
   "colis actuel": "current parcel",
-  "Tes choix ont changé depuis le dernier calcul : relance-le dans « Colis à prendre » pour des montants à jour.": "Your choices have changed since the last calculation: run it again in “Parcels to buy” for up-to-date amounts.",
   "Chez {0}, cette carte te coûte {1} : {2} et {3} de port en plus.": "At {0}, this card costs you {1}: {2} plus {3} extra shipping.",
   "Chez {0}, elle est à {1}.": "At {0}, it is {1}.",
   "Offre": "Offer",
@@ -788,7 +786,6 @@
   "Rien sur cette période.": "Nothing in this period.",
   "Les 60 premières sur {0}.": "The first 60 of {0}.",
   "Affaires apparues": "Deals that appeared",
-  "Nouvelles offres ou prix baissés, nettement sous la valeur de la carte. Le port n'est pas compté : « Colis à prendre » dit si elles valent une commande.": "New offers or price cuts, well below the card's value. Shipping is not counted: “Parcels to buy” tells you whether they are worth an order.",
   "Ce qui a changé": "What changed",
   "Nouvelle offre": "New offer",
   "Baisse, avant {0}": "Price cut, was {0}",
@@ -1102,7 +1099,6 @@
   "jamais": "never",
   "pas aujourd'hui": "not today",
   "au-dessus de ta limite de {0}": "above your limit of {0}",
-  "Voir ou annuler dans « Écartés »": "See or undo in “Set aside”",
   "{0} déjà achetée{1}, masquée{2}": "{0} already bought, hidden",
   "Aucune autre carte de tes listes chez ce vendeur.": "No other card from your lists at this seller.",
   "retirée du colis": "removed from the parcel",
@@ -1113,7 +1109,6 @@
   "Déjà commandée ou obtenue": "Already ordered or owned",
   "Rien ne correspond à ta recherche.": "Nothing matches your search.",
   "Annuler pour {0}": "Undo for {0}",
-  "« Déjà commandée ou obtenue » masque la carte dans tous les modules d'achat. Les autres règles jouent dans « Colis à prendre » et « Nouveautés », chez tous les vendeurs.": "“Already ordered or owned” hides the card in every buying module. The other rules apply in “Parcels to buy” and “What's new”, for all sellers.",
   "Tu as déjà toutes les cartes de cette sélection.": "You already have every card in this selection.",
   "Aucune carte mise de côté.": "No card set aside.",
   "Règle": "Rule",
@@ -1295,7 +1290,12 @@
   "Quelles autres cartes de tes listes prendre avec elle pour amortir le port.": "Which other cards from your lists to buy with it to spread the shipping cost.",
   "Écrans": "Screens",
   "Une carte ou un vendeur ?": "A card or a seller?",
-  "Chercher une carte de tes listes ou un vendeur": "Search for a card from your lists or a seller"
+  "Chercher une carte de tes listes ou un vendeur": "Search for a card from your lists or a seller",
+  "Voir ou annuler dans « Ce que j'ai écarté »": "See or undo in “What I set aside”",
+  "Économie : ce que la carte te coûterait ailleurs à état égal, part de port comprise, moins son prix ici. Elle ne compte que si tu veux vraiment la carte. Les autres cartes suivent tes réglages de « Colis conseillés ». Une offre dont le commentaire annonce un défaut n'est pas montrée.": "Saving: what the card would cost elsewhere in equal condition, share of shipping included, minus its price here. It only counts if you really want the card. The other cards follow your “Suggested parcels” settings. Offers whose comment mentions a defect are not shown.",
+  "Tes choix ont changé depuis le dernier calcul : relance-le dans « Colis conseillés » pour des montants à jour.": "Your choices have changed since the last calculation: run it again in “Suggested parcels” for up-to-date amounts.",
+  "Nouvelles offres ou prix baissés, nettement sous la valeur de la carte. Le port n'est pas compté : « Colis conseillés » dit si elles valent une commande.": "New offers or price cuts, well below the card's value. Shipping is not counted: “Suggested parcels” tells you whether they are worth an order.",
+  "« Déjà commandée ou obtenue » masque la carte dans tous les modules d'achat. Les autres règles jouent dans « Colis conseillés » et « Nouveautés », chez tous les vendeurs.": "“Already ordered or owned” hides the card in every buying module. The other rules apply in “Suggested parcels” and “What's new”, for all sellers."
  },
  "mots": {
   "Français": "French",
@@ -1597,7 +1597,6 @@
   "{0} : {1#} offres ({2}), dont {3}": "{0}: {1} offers ({2}), {3}",
   "{0#} conformes, {1#} d'un autre pays écartée(s)": "{0} matching, {1} from another country skipped",
   "{0#} conformes, {1#} non vendue(s) chez toi écartée(s)": "{0} matching, {1} not sold to you skipped",
-  "{0#} offre(s) sans frais de port connus ({1}) : charge les tarifs dans « Vendeurs et port »": "{0} offer(s) with no known shipping cost ({1}): load the rates in “Sellers and shipping”",
   "Pays inconnu.": "Unknown country.",
   "Attends la fin du travail en cours pour changer ces réglages.": "Wait for the current job to finish before changing these settings.",
   "Tarifs introuvables : le site d'aide de Cardmarket ne répond pas. Réessaie plus tard, ou saisis-les à la main.": "Rates not found: Cardmarket's help site is not responding. Try again later, or enter them by hand.",
@@ -1628,6 +1627,7 @@
   "L'ajout au panier continue en arrière-plan. Je te préviens si j'ai besoin de toi.": "Adding to the cart continues in the background. I will tell you if I need you.",
   "Panier rempli": "Cart filled",
   "Panier incomplet": "Cart incomplete",
-  "Vérifie-le, puis valide la commande sur le site.": "Check it, then place the order on the site."
+  "Vérifie-le, puis valide la commande sur le site.": "Check it, then place the order on the site.",
+  "{0#} offre(s) sans frais de port connus ({1}) : charge les tarifs dans « Frais de port »": "{0} offer(s) with no known shipping cost ({1}): load the rates in “Shipping costs”"
  }
 }
