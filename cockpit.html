@@ -322,7 +322,28 @@ dialog{border:0;border-radius:12px;padding:1.5rem;max-width:30rem;background:var
 <section id="vue-vendeur" hidden>
   <div class="entete"><div><button class="lien" id="f-retour" hidden></button><h1 id="h-vendeur">Un vendeur</h1></div>
     </div>
-  <div class="deux"><div class="pile"><div id="zone-vendeur" class="pile" aria-live="polite"></div></div>
+  <div class="deux"><div class="pile"><div id="zone-vendeur" class="pile" aria-live="polite"></div>
+    <div id="bloc-fouille" class="bloc" hidden>
+      <h2>Fouiller ses autres annonces</h2>
+      <p class="doux">D'autres bonnes affaires chez ce vendeur, même hors de tes listes, pour compléter son colis. Seules les annonces qui passent tes filtres sont lues, puis comparées aux autres vendeurs.</p>
+      <form id="fouille" novalidate>
+        <div class="champs" style="margin-top:1rem">
+          <label>Prix, à partir de (€) <input type="number" id="fo-prix_min" min="0" step="0.5" placeholder="0"></label>
+          <label>Prix, jusqu'à (€) <input type="number" id="fo-prix_max" min="0" step="1" placeholder="Sans limite"></label>
+          <label>État minimum <select id="fo-etat"><option value="">Tous</option></select></label>
+          <label>Langue <select id="fo-langue"><option value="">Toutes</option></select></label>
+          <label>Reverse <select id="fo-reverse"><option value="">comprises</option><option value="sans">exclues</option><option value="seules">seulement</option></select></label>
+          <label>Nom de la carte <input type="text" id="fo-nom" maxlength="80" autocomplete="off" placeholder="Facultatif"></label>
+          <label>Commencer par <select id="fo-tri"><option value="cher">les plus chères</option><option value="pas_cher">les moins chères</option><option value="nom">l'ordre alphabétique</option></select></label>
+          <label title="Chaque carte est une page à ouvrir sur Cardmarket">Cartes à comparer, au plus <input type="number" id="fo-maximum" min="1" max="200" step="10"></label>
+        </div>
+        <details class="petit" style="margin-top:1rem"><summary>Limiter à une extension ou à une rareté</summary>
+          <p>Sur Cardmarket, ouvre les annonces de ce vendeur, choisis l'extension ou la rareté, clique sur « Search », puis colle ici l'adresse de la page.</p>
+          <input type="text" id="fo-adresse" style="width:100%" autocomplete="off" spellcheck="false" placeholder="https://www.cardmarket.com/…" aria-label="Adresse de la page filtrée"></details>
+        <div class="rang" style="margin-top:1rem"><button type="submit" class="fort" id="fo-lancer">Fouiller ses annonces</button></div>
+      </form>
+    </div>
+    <div id="zone-fouille" class="pile" aria-live="polite"></div></div>
   <div class="cote"><div class="relance" data-relance="vendeur"></div><div id="detail-vendeur" aria-label="Carte choisie"></div></div></div>
 </section>
 
@@ -730,7 +751,7 @@ function histoMini(x) {
   return h("div", {}, h("h4", {style: "margin-bottom:.4rem"}, t`Prix le plus bas en ${x.etat}`), zone, h("button", {className: "lien petit", onclick: tenter(() => montrerHistorique(x))}, t("Tous les états")));
 }
 /* Panneau de droite. x : {carte, lien, etat, langue, reverse, prix, releve, verif}, vendeur : nom ou éléments */
-const enTeteDetail = (x, vendeur, avis) => [h("div", {}, h("h2", {}, lien(x.lien, x.carte)), h("div", {className: "doux"}, `${x.etat}${x.reverse ? " Reverse" : ""}, ${t(x.langue)}, `, vendeur), h("div", {className: "doux petit"}, nomsListes(x.lien) + (x.releve ? t`, prix du ${x.releve.slice(0, 5)}` : ""), puceVerif(x.verif))),
+const enTeteDetail = (x, vendeur, avis) => [h("div", {}, h("h2", {}, lien(x.lien, x.carte)), h("div", {className: "doux"}, `${x.etat}${x.reverse ? " Reverse" : ""}, ${t(x.langue)}, `, vendeur), h("div", {className: "doux petit"}, ouSuivie(x) + (x.releve ? t`, prix du ${x.releve.slice(0, 5)}` : ""), puceVerif(x.verif))),
   h("div", {className: "prix"}, h("strong", {className: "titre"}, euros(x.prix)), avis)];
 let autresOuvert = false;                          // « Autres actions » reste comme tu l'as laissé
 const actionsOffre = (x, vendeur, ...plus) => h("div", {className: "actions"},
@@ -844,6 +865,7 @@ function contenu(listes) {
   for (const l of listes) for (const [lien, n] of l.cartes || []) q.set(lien, Math.max(n, q.get(lien) || 0));
   return q;
 }
+const suivie = x => etat.cartes.some(c => chemin(c.lien) === chemin(x.lien)), ouSuivie = x => nomsListes(x.lien) || (suivie(x) ? "" : t("hors de tes listes"));
 const nomsListes = lien => etat.listes.filter(l => (l.cartes || []).some(c => c[0] === lien)).map(l => l.nom).join(", ");
 let quantites = new Map();                         // toutes listes confondues
 const proposees = () => { const q = contenu(etat.listes.filter(estActive)); return etat.cartes.filter(c => (q.has(c.lien) || extras.has(c.lien)) && !dejaAchetee(c)); };
@@ -1166,7 +1188,8 @@ $$("[data-parcourir]").forEach(b => b.onclick = tenter(async () => {
   } finally { b.disabled = false; }
 }));
 
-const TITRES = {listes: [t("Suppression dans tes listes Cardmarket"), t("Tes listes sont à jour sur Cardmarket"), t("Certaines cartes n'ont pas été retirées de tes listes : regarde les lignes marquées d'un « ! »")],
+const TITRES = {fouille: [t("Fouille des annonces du vendeur"), t("Fouille terminée"), t("Fouille incomplète : regarde les lignes marquées d'un « ! »")],
+  listes: [t("Suppression dans tes listes Cardmarket"), t("Tes listes sont à jour sur Cardmarket"), t("Certaines cartes n'ont pas été retirées de tes listes : regarde les lignes marquées d'un « ! »")],
   envois: [t("Lecture de tes commandes"), t("Commandes à jour"), t("Lecture des commandes incomplète : regarde les lignes marquées d'un « ! »")],
   ventes: [t("Lecture de tes ventes"), t("Ventes à jour"), t("Lecture des ventes incomplète : regarde les lignes marquées d'un « ! »")],
   messages: [t("Envoi des messages"), t("Messages traités"), t("Certains messages ne sont pas partis : regarde les lignes marquées d'un « ! »")],
@@ -1175,7 +1198,7 @@ let lues = 0, enCours = false, sonde, travail = null;       // travail : dernier
 let suiviMasque = 0;
 function montrerSuivi() {
   const vue = vueActuelle();
-  $("#suivi-releve").hidden = !travail || !travail.en_cours && (!travail.n || travail.numero === suiviMasque || !({panier: ["panier", "colis", "miens", "affaires"], ventes: ["ventes", "photos"], prix: ["ventes"], envois: ["envois"], listes: ["ecartes", "cartes"], messages: ["miens"]}[travail.genre] || ["releve", "colis"]).includes(vue));
+  $("#suivi-releve").hidden = !travail || !travail.en_cours && (!travail.n || travail.numero === suiviMasque || !({panier: ["panier", "colis", "miens", "affaires"], ventes: ["ventes", "photos"], prix: ["ventes"], envois: ["envois"], listes: ["ecartes", "cartes"], fouille: ["vendeur"], messages: ["miens"]}[travail.genre] || ["releve", "colis"]).includes(vue));
   $("#masquer").hidden = !travail || travail.en_cours;
 }
 $("#masquer").onclick = () => { suiviMasque = travail.numero; montrerSuivi(); };
@@ -1271,13 +1294,13 @@ async function suivre() {
       : r.en_cours ? t("Relevé en cours") : r.reussi ? t("Relevé terminé") : t("Relevé incomplet");
     boutonsLancer.forEach(x => x.disabled = r.en_cours); $("#stop").hidden = !r.en_cours; $("#stop").disabled = r.arret;
     $("#voyant").className = "petit doux";
-    $("#voyant").textContent = r.en_cours ? t`${{panier: t("Ajout au panier"), ventes: t("Lecture des ventes"), prix: t("Modification des prix"), messages: t("Envoi des messages"), envois: t("Lecture des commandes"), listes: t("Suppression dans les listes")}[r.genre] || t("Relevé")} en cours${r.total ? ` : ${r.fait}/${r.total}` : ""}` : "";
+    $("#voyant").textContent = r.en_cours ? t`${{panier: t("Ajout au panier"), ventes: t("Lecture des ventes"), prix: t("Modification des prix"), messages: t("Envoi des messages"), envois: t("Lecture des commandes"), listes: t("Suppression dans les listes"), fouille: t("Fouille d'un vendeur")}[r.genre] || t("Relevé")} en cours${r.total ? ` : ${r.fait}/${r.total}` : ""}` : "";
     const fini = enCours && !r.en_cours;
     $("#aide-releve").textContent = r.en_cours && !r.connexion && lancement.fond ? t("Une notification te dit quand tu peux faire autre chose, et te rappelle s'il faut revenir.") : "";
     if (fini && !r.reussi) $("#detail-journal").open = true;     // les lignes marquées d'un « ! » s'y trouvent
     enCours = r.en_cours;
     if (fini && r.genre === "panier") { dire(r.reussi ? t("Toutes les cartes sont dans ton panier Cardmarket.") : t("Certaines cartes n'ont pas été ajoutées : regarde le journal.")); await reprendreReleve(); }
-    else if (fini && TITRES[r.genre]) { dire(TITRES[r.genre][r.reussi ? 1 : 2] + "."); if (r.genre === "messages") await chargerMessages(); else if (r.genre === "envois") await chargerEnvois(); else if (r.genre === "listes") { aRetirer.clear(); await chargerEtat(); } else if (ventes) {
+    else if (fini && TITRES[r.genre]) { dire(TITRES[r.genre][r.reussi ? 1 : 2] + "."); if (r.genre === "messages") await chargerMessages(); else if (r.genre === "envois") await chargerEnvois(); else if (r.genre === "listes") { aRetirer.clear(); await chargerEtat(); } else if (r.genre === "fouille") await chargerFouille(); else if (ventes) {
       for (const a of r.genre === "prix" ? r.ajouts : []) if (a.resultat.startsWith("le marché a bougé")) choixS.delete(a.n);      // nouveau conseil : à toi de le revalider
       await chargerVentes(); } }
     else if (fini) { dire(r.reussi ? t("Relevé terminé.") : t("Relevé arrêté ou incomplet : regarde le journal.")); await chargerEtat(); }
@@ -1285,6 +1308,7 @@ async function suivre() {
     if (change && courrier) dessinerMessages();
     if (change) ouvrirMaj(false);
     if (change && envois) dessinerEnvois();
+    if (change) $("#fo-lancer").disabled = r.en_cours;
     if (change) { dessinerResultat(); if (resColis) dessinerColis(); if (marche) dessinerPanierAffaires(); }
   } catch (e) { /* le voyant l'indique déjà */ }
   sonde = setTimeout(suivre, enCours ? 1500 : 20000);
@@ -1815,10 +1839,10 @@ function detailColis(c, x, garde) {
   $(garde ? "#detail-miens" : "#detail-colis").replaceChildren(h("div", {className: "bloc detail"}, enTeteDetail(x, nomVendeur(c.nom), x.valeur == null ? t("pas de prix de référence") : t`${euros(Math.abs(sous))} ${sous < 0 ? t("au-dessus de") : t("sous")} sa valeur de ${euros(x.valeur)}`),
     x.commentaire ? mot({commentaire: x.commentaire, defauts: []}) : "",
     x.ailleurs ? h("div", {}, h("h4", {style: "margin-bottom:.4rem"}, t("Les offres les moins chères")), listeOffres(x, x.ailleurs)) : "",
-    h("button", {title: t("Dans tes autres colis, puis chez tous les vendeurs, port compris"), onclick: () => comparerColis(c, x)}, t("La prendre ailleurs ?")),
+    suivie(x) ? h("button", {title: t("Dans tes autres colis, puis chez tous les vendeurs, port compris"), onclick: () => comparerColis(c, x)}, t("La prendre ailleurs ?")) : "",
     garde ? h("button", {title: t("La carte pourra être reprise chez un autre vendeur"), onclick: tenter(() => avecAnnuler(() => retirerDuColis(c, x), t`${x.carte} retirée du colis de ${c.nom}.`))}, t("Retirer du colis")) : "",
     actionsOffre(x, c.nom, menuCote(x)),
-    histoMini(x)));
+    suivie(x) ? histoMini(x) : ""));
 }
 /* ---------- une carte d'un colis, comparée chez les vendeurs de mes autres colis, port compris */
 let comparee = null;                                           // {vendeur, x}
@@ -1921,7 +1945,7 @@ function dessinerAutour() {
 function detailAutour(c, dedans, offre) {
   const k = compteAutour(c), ligne = (x, coche, eco) => h("tr", {className: coche && !coche.checked ? "hors" : ""}, h("td", {className: "coche"}, coche || ""),
     h("td", {}, h("strong", {}, coche ? nomCarte(x.lien, x.carte) : lien(x.lien, x.carte)), x.quantite > 1 ? ` × ${x.quantite}` : "", h("div", {className: "doux petit"}, nomsListes(x.lien)), x.commentaire ? h("div", {className: "doux petit mot"}, x.commentaire) : ""), h("td", {}, offre(x)), h("td", {className: "n"}, euros(x.prix)), h("td", {className: "n"}, eco));
-  return h("div", {className: "bloc table"}, h("div", {className: "haut rang"}, h("div", {}, h("h2", {}, nomVendeur(c.nom)), h("span", {className: "doux"}, c.garde ? t`En plus de ton colis gardé de ${pluriel(c.garde.nb, t("carte"))}. ` : "", surCardmarket(c.nom))),
+  return h("div", {className: "bloc table"}, h("div", {className: "haut rang"}, h("div", {}, h("h2", {}, nomVendeur(c.nom)), h("span", {className: "doux"}, c.garde ? t`En plus de ton colis gardé de ${pluriel(c.garde.nb, t("carte"))}. ` : "", surCardmarket(c.nom), " ", h("button", {className: "lien", title: t("Chercher d'autres bonnes affaires parmi ses annonces, même hors de tes listes"), onclick: () => ouvrirFouille(c.nom)}, t("Fouiller ses autres annonces")))),
       h("div", {className: "pousse n"}, h("div", {className: "total"}, euros(k.payer)), h("div", {className: "doux"}, t`${pluriel(k.nb, t("carte"))}, dont ${euros(k.port)} de port`)),
       h("button", {className: "fort", disabled: dedans && !k.avec.length, onclick: tenter(async () => { await avecAnnuler(() => ajouterAuColis(c.nom, c.carte, k.avec)); aller("miens"); scrollTo(0, 0); })}, c.garde ? t("Ajouter à ce colis gardé") : t("Garder ce colis"))),
     h("div", {className: "defile"}, h("table", {}, entete(["", t("Carte"), t("Offre"), t(">Prix"), t(">Économie")]), h("tbody", {}, ligne(c.carte, null, h("span", {className: "puce"}, t("la carte voulue"))),
@@ -1989,9 +2013,9 @@ function blocColis(c, {mien, choisi, coche = "", principal = "", plus = [], suit
       const cle = cleAchat(c, x), fait = achetees.has(cle), motif = motifSortie(c, x), k2 = motif ? null : correctionDe(c.nom, x), aRevoir = k2 && (k2.avis === "ok" ? x.verif !== "ok" : x.etat !== k2.avis);
       return h("tr", {className: [cle === choisi ? "choisi" : "", rates.some(([l]) => l === x) ? "rate" : "", motif || horsColis.has(cle) ? "hors" : ""].join(" ").trim()},
         h("td", {className: "coche"}, h("input", {type: "checkbox", checked: !motif && !horsColis.has(cle), disabled: !!motif, "data-foyer": "colis" + cle, "aria-label": t`Prendre ${x.carte}`, onchange: e => { e.target.checked ? horsColis.delete(cle) : horsColis.add(cle); redessiner(); }})),
-        h("td", {className: "carte"}, boutonNom(x.carte, `${x.etat}${x.reverse ? " Reverse" : ""}, ${nomsListes(x.lien)}${x.affaire === false ? t(", complément") : ""}`,
+        h("td", {className: "carte"}, boutonNom(x.carte, `${x.etat}${x.reverse ? " Reverse" : ""}, ${ouSuivie(x)}${x.affaire === false ? t(", complément") : ""}`,
           [motif || dejaAchetee(x) ? h("span", {className: "puce attention"}, motif || t("déjà achetée")) : aRevoir ? h("span", {className: "puce attention"}, TEXTE_AVIS(k2.avis)) : "", rates.some(([l]) => l === x) ? h("span", {className: "puce rate"}, texteErreur(erreurDe(c.nom, x))) : "", puceVerif(x.verif), puceAVerifier(c.nom, x), x.manuel ? h("span", {className: "puce"}, t("ajoutée")) : "", puceEvolution(x.evolution), fait ? h("span", {className: "puce"}, t("dans le panier")) : "", x.commentaire ? h("span", {className: "puce", title: x.commentaire}, t("commentaire")) : ""], () => detailColis(c, x, mien))),
-        h("td", {}, x.ailleurs ? frise(x.prix, x.ailleurs.map(a => [a[0], texteOffre(a)])) : h("span", {className: "doux petit"}, t("comparaison au prochain relevé")), !motif && !horsColis.has(cle) ? "" : h("button", {className: "lien petit", onclick: () => comparerColis(c, x)}, t("La prendre ailleurs ?"))),
+        h("td", {}, x.ailleurs ? frise(x.prix, x.ailleurs.map(a => [a[0], texteOffre(a)])) : h("span", {className: "doux petit"}, t("comparaison au prochain relevé")), !motif && !horsColis.has(cle) || !suivie(x) ? "" : h("button", {className: "lien petit", onclick: () => comparerColis(c, x)}, t("La prendre ailleurs ?"))),
         h("td", {className: "n doux"}, x.valeur == null ? "–" : euros(x.valeur)), h("td", {className: "n fort-prix"}, x.quantite > 1 ? `${x.quantite} × ` : "", euros(x.prix)));
     })))), suite);
 }
@@ -2170,14 +2194,15 @@ async function montrerFiche() {
   if (!etat.modes.length) return;                              // page pas encore chargée : chargerEtat rappelle
   const moi = ++tourFiche, retour = $("#f-retour"), nomRetour = NOMS[retourFiche];
   retour.hidden = !nomRetour; retour.textContent = `← ${nomRetour}`;
-  if (resFiche?.nom.toLowerCase() !== fiche.toLowerCase()) { resFiche = null; $("#h-vendeur").textContent = fiche || t("Un vendeur"); $("#detail-vendeur").replaceChildren(); }
+  if (resFiche?.nom.toLowerCase() !== fiche.toLowerCase()) { resFiche = resFouille = null; $("#bloc-fouille").hidden = true; $("#zone-fouille").replaceChildren(); $("#fo-nom").value = $("#fo-adresse").value = ""; $("#h-vendeur").textContent = fiche || t("Un vendeur"); $("#detail-vendeur").replaceChildren(); }
   if (!resFiche) $("#zone-vendeur").replaceChildren(h("div", {className: "bloc doux"}, fiche ? t("Lecture…") : t("Cherche un vendeur en haut, ou clique sur son nom dans n'importe quel écran.")));
   dessinerRelance();
   const [r, k] = await Promise.all([api("vendeur", {...demandeColis(), gardes: [], cartes: [], vendeur: fiche}), api("corrections")]);
   if (moi !== tourFiche) return;
   corrections = k.corrections;
   if (!fiche) return;
-  resFiche = r; dessinerFiche();
+  resFiche = r; dessinerFiche(); chargerFouille().catch(() => {});
+  if (versFouille) { versFouille = false; $("#bloc-fouille").scrollIntoView({block: "start"}); }
 }
 const AVIS_FICHE = {affaire: [t("Vraie affaire"), "hausse"], complement: [t("Bon complément"), "hausse"], trancher: [t("À toi de trancher"), "decide"], normale: [t("Prix normal"), "doux"], chere: [t("Trop chère"), "doux"], "sans repère": [t("Pas de prix de référence"), "doux"], abimee: [t("Abîmée d'après le vendeur"), "baisse"]};
 /* Le colis de ce vendeur tel qu'il est maintenant : gardé avec tes ajouts, sinon proposé par le calcul. */
@@ -2219,9 +2244,20 @@ function detailFiche(x) {
   $("#detail-vendeur").replaceChildren(h("div", {className: "bloc detail"}, enTeteDetail(x, resFiche.nom, x.valeur === null ? t("pas de prix de référence") : t`${euros(Math.abs(sous))} ${sous < 0 ? t("au-dessus de") : t("sous")} sa valeur de ${euros(x.valeur)}`),
     raison ? h("p", {style: "margin:0"}, h("strong", {}, AVIS_FICHE[x.avis][0]), h("br"), raison) : "",
     x.commentaire ? mot({commentaire: x.commentaire, defauts: []}) : "",
-    h("div", {className: "actions"}, boutonsColis(x), h("button", {title: t("Chez qui la prendre, et quelles cartes de tes listes prendre avec elle pour amortir le port"), onclick: () => partirDe(x.lien)}, t("Chez qui la prendre ?"))),
+    h("div", {className: "actions"}, boutonsColis(x), suivie(x) ? h("button", {title: t("Chez qui la prendre, et quelles cartes de tes listes prendre avec elle pour amortir le port"), onclick: () => partirDe(x.lien)}, t("Chez qui la prendre ?")) : ""),
     h("div", {}, h("h4", {style: "margin-bottom:.4rem"}, t("Les offres les moins chères")), listeOffres(x, x.ailleurs)),
-    actionsOffre(x, resFiche.nom, menuCote(x)), histoMini(x)));
+    actionsOffre(x, resFiche.nom, menuCote(x)), suivie(x) ? histoMini(x) : ""));
+}
+/* Une ligne du tableau d'un vendeur. choisie : celle dont le détail est affiché. */
+function ligneFiche(x, choisie) {
+  const places = placesDansColis(x), cote = motifCote(x), [texte, classe] = AVIS_FICHE[x.avis];
+  return h("tr", {className: x === choisie ? "choisi" : ""},
+    h("td", {className: "carte"}, boutonNom(x.carte, `${x.etat}${x.reverse ? " Reverse" : ""}, ${ouSuivie(x)}`, [puceVerif(x.verif), puceAVerifier(resFiche.nom, x), cote ? h("span", {className: "puce attention"}, cote) : "", x.commentaire ? h("span", {className: "puce", title: x.commentaire}, t("commentaire")) : ""], () => detailFiche(x))),
+    h("td", {}, frise(x.prix, x.ailleurs.map(a => [a[0], texteOffre(a)]))),
+    h("td", {}, x.rang === null ? "–" : h("strong", {}, t`${x.rang} sur ${x.sur}`), h("div", {className: "petit " + classe}, texte)),
+    h("td", {className: "n"}, h("div", {className: "fort-prix"}, euros(x.prix)), x.valeur === null ? "" : h("div", {className: "doux petit"}, t`vaut ${euros(x.valeur)}`)),
+    h("td", {className: "petit"}, places.length ? places.map(([v, l, garde]) => h("div", {}, v === resFiche.nom ? h("strong", {}, memeLigne(l, x) ? t("ce colis") : t("ce colis, autre exemplaire")) : nomVendeur(v), ` ${l.etat} ${euros(l.prix)}`, garde ? t(", gardé") : "")) : h("span", {className: "doux"}, resColis ? t("aucun") : calculs.colis ? t("Calcul en cours…") : "–")),
+    h("td", {className: "n"}, boutonsColis(x)));
 }
 function dessinerFiche() {
   const r = resFiche, zone = $("#zone-vendeur");
@@ -2231,7 +2267,7 @@ function dessinerFiche() {
   const k = colisDuVendeur(r.nom), visibles = r.offres.filter(x => correctionDe(r.nom, x)?.avis !== "ecarter");
   const offres = visibles.filter(x => !dejaAchetee(x) || k.lignes.some(l => memeLigne(l, x))), achats = nbCartes(visibles.filter(x => !offres.includes(x))), somme = f => k.lignes.reduce((s, l) => s + f(l) * l.quantite, 0);
   const nb = somme(() => 1), prix = somme(l => l.prix), envoi = nb ? envoiPour(r, nb, prix) : null, bonnes = offres.filter(x => ["affaire", "complement"].includes(x.avis)).length, aTrancher = nbCartes(resteATrancher(r.nom, offres.filter(x => x.avis === "trancher")));
-  const choisie = offres.find(x => cleFiche(x) === carteFiche) || offres[0];
+  const trouvees = fouilleVisible(), choisie = [...offres, ...trouvees].find(x => cleFiche(x) === carteFiche) || offres[0] || trouvees[0];
   const infos = h("div", {className: "bloc"},
     h("div", {className: "rang"}, h("span", {className: "doux"}, `${r.ventes === "" ? t("ventes inconnues") : pluriel(+r.ventes, t("vente"))}${ailleursPays(r.pays)}, `, surCardmarket(r.nom)),
       r.nouveau ? h("span", {className: "puce attention"}, t("nouveau vendeur")) : "", exclu ? h("span", {className: "puce attention"}, t("vendeur exclu")) : "",
@@ -2241,17 +2277,51 @@ function dessinerFiche() {
       h("button", {className: "lien", onclick: () => aller(k.garde ? "miens" : "colis")}, k.garde ? t("Voir dans « Mes colis »") : t("Voir les colis conseillés"))] : t("Aucun colis chez ce vendeur pour l'instant. Ajoute une carte pour en créer un.")));
   zone.replaceChildren(infos, !offres.length ? h("div", {className: "bloc"}, achats ? t("Aucune autre carte de tes listes chez ce vendeur.") : r.connu ? t("Aucune carte de tes listes chez ce vendeur.") : t("Ce vendeur n'est pas dans ton dernier relevé.")) : h("div", {className: "bloc table"},
     h("div", {className: "haut"}, h("h2", {}, t`${pluriel(offres.length, t("offre"))} de tes listes`), h("p", {className: "doux"}, bonnes ? t`Dont ${bonnes} à un prix intéressant. La place compare les vendeurs à état égal, port compris.` : t("Aucune à un prix intéressant. La place compare les vendeurs à état égal, port compris."), bonnes ? " " + t("Un bon complément vaut le coup si tu commandes déjà chez ce vendeur.") : "", aTrancher ? " " + t`À trancher : ${pluriel(aTrancher, t("carte"))}, car il existe un exemplaire moins cher en moins bon état.` : "")),
-    h("div", {className: "defile"}, h("table", {}, entete([t("Carte"), t("Autres offres (en jaune, celle-ci)"), t("Place"), t(">Prix"), t("Dans quel colis"), ""]), h("tbody", {}, offres.map(x => {
-      const places = placesDansColis(x), cote = motifCote(x), [texte, classe] = AVIS_FICHE[x.avis];
-      return h("tr", {className: x === choisie ? "choisi" : ""},
-        h("td", {className: "carte"}, boutonNom(x.carte, `${x.etat}${x.reverse ? " Reverse" : ""}, ${nomsListes(x.lien)}`, [puceVerif(x.verif), puceAVerifier(r.nom, x), cote ? h("span", {className: "puce attention"}, cote) : "", x.commentaire ? h("span", {className: "puce", title: x.commentaire}, t("commentaire")) : ""], () => detailFiche(x))),
-        h("td", {}, frise(x.prix, x.ailleurs.map(a => [a[0], texteOffre(a)]))),
-        h("td", {}, x.rang === null ? "–" : h("strong", {}, t`${x.rang} sur ${x.sur}`), h("div", {className: "petit " + classe}, texte)),
-        h("td", {className: "n"}, h("div", {className: "fort-prix"}, euros(x.prix)), x.valeur === null ? "" : h("div", {className: "doux petit"}, t`vaut ${euros(x.valeur)}`)),
-        h("td", {className: "petit"}, places.length ? places.map(([v, l, garde]) => h("div", {}, v === r.nom ? h("strong", {}, memeLigne(l, x) ? t("ce colis") : t("ce colis, autre exemplaire")) : nomVendeur(v), ` ${l.etat} ${euros(l.prix)}`, garde ? t(", gardé") : "")) : h("span", {className: "doux"}, resColis ? t("aucun") : calculs.colis ? t("Calcul en cours…") : "–")),
-        h("td", {className: "n"}, boutonsColis(x)));
-    })))))) ;
+    h("div", {className: "defile"}, h("table", {}, entete([t("Carte"), t("Autres offres (en jaune, celle-ci)"), t("Place"), t(">Prix"), t("Dans quel colis"), ""]), h("tbody", {}, offres.map(x => ligneFiche(x, choisie))))))) ;
+  dessinerFouille(choisie);
   if (choisie) detailFiche(choisie); else $("#detail-vendeur").replaceChildren();
+}
+
+/* ---------- fouiller un vendeur : ses autres annonces, hors de tes listes, pour compléter le colis */
+const DEPART_F = {prix_min: 1, prix_max: 10, etat: "", langue: "Français", reverse: "", tri: "cher", maximum: 40};
+let filtresF = {...DEPART_F, ...lire("fouille", {})}, resFouille = null, tousF = false, versFouille = false;       // tousF : montrer aussi les annonces sans intérêt
+const CHAMPS_F = ["prix_min", "prix_max", "etat", "langue", "reverse", "tri", "maximum"], INTERET_F = ["affaire", "complement", "trancher"];
+$("#fo-etat").append(...ETATS_CARTE.filter(e => e !== "PO").map(e => h("option", {value: e}, e)));
+$("#fo-langue").append(...["Français", "Anglais", "Allemand", "Espagnol", "Italien"].map(l => h("option", {value: l}, t(l))));
+for (const k of CHAMPS_F) { const c = $("#fo-" + k); c.value = filtresF[k] || (k === "prix_max" || k === "prix_min" ? "" : filtresF[k]);
+  c.onchange = () => { filtresF[k] = c.type === "number" ? Math.max(k === "maximum" ? 1 : 0, parseFloat(c.value) || (k === "maximum" ? DEPART_F.maximum : 0)) : c.value; garder("fouille", filtresF); }; }
+function ouvrirFouille(nom) { versFouille = true; ouvrirVendeur(nom); }
+$("#fouille").onsubmit = e => { e.preventDefault(); tenter(async () => {
+  if (!resFiche) return;
+  const bouton = $("#fo-lancer"); bouton.disabled = true;
+  try {
+    await api("fouille/lancer", {vendeur: resFiche.nom, filtres: {...filtresF, nom: $("#fo-nom").value, adresse: $("#fo-adresse").value}, fond: lancement.fond, delai: lancement.delai,
+      sauf: [...sansAchat].filter(([, v]) => ["commandee", "jamais"].includes(v.quoi)).map(([c]) => c)});
+    lues = 0; $("#journal").textContent = ""; enCours = true; await suivre(); scrollTo(0, 0);
+  } finally { bouton.disabled = enCours; }
+})(); };
+async function chargerFouille() {
+  const nom = fiche; if (!nom) return;
+  const r = await api("fouille", {...demandeColis(), cartes: [], vendeur: nom});
+  if (nom === fiche) { resFouille = r; if (resFiche) dessinerFiche(); }
+}
+/* Les annonces trouvées, sauf celles que tu as écartées ou mises de côté depuis. */
+const fouilleEntiere = () => resFouille?.fouille && resFiche && resFouille.nom.toLowerCase() === resFiche.nom.toLowerCase() ? resFouille.offres.filter(x => correctionDe(resFiche.nom, x)?.avis !== "ecarter" && !motifCote(x)) : [];
+const fouilleVisible = () => fouilleEntiere().filter(x => tousF || INTERET_F.includes(x.avis));
+function dessinerFouille(choisie) {
+  const f = resFouille?.nom.toLowerCase() === resFiche.nom.toLowerCase() ? resFouille.fouille : null, zone = $("#zone-fouille");
+  $("#bloc-fouille").hidden = false; $("#fo-lancer").disabled = enCours;
+  if (!f) return zone.replaceChildren();
+  const toutes = fouilleEntiere(), offres = fouilleVisible(), bonnes = toutes.filter(x => INTERET_F.includes(x.avis)).length, reste = toutes.length - bonnes, attente = resFouille.attente.length;
+  const refus = [["filtres", t("hors de tes filtres, que le site n'a pas tous appliqués")], ["suivies", t("déjà dans tes listes")], ["exclues", t("achetées ou exclues")], ["abimees", t("abîmées d'après le vendeur")], ["particulieres", t("gradées, signées ou dans une autre langue")]].filter(([k]) => f.refus[k]).map(([k, texte]) => `${f.refus[k]} ${texte}`);
+  zone.replaceChildren(h("div", {className: "bloc table"},
+    h("div", {className: "haut"}, h("h2", {}, bonnes ? t`${pluriel(bonnes, t("carte"))} hors de tes listes à un prix intéressant` : t("Rien d'intéressant hors de tes listes")),
+      h("p", {className: "doux"}, t`${pluriel(f.lues, t("annonce"))} lue${f.lues > 1 ? "s" : ""} le ${dateHeure(f.date)}.`, refus.length ? " " + t`Pas comparées : ${refus.join(", ")}.` : "", f.restantes ? " " + t`${pluriel(f.restantes, t("autre carte"))} avec ces filtres : augmente le nombre de cartes à comparer pour les voir.` : ""),
+      h("p", {className: "doux"}, t("Prix comparés à la même carte, même langue, Reverse ou non. Le port n'est pas compté : ajoute-les à un colis que tu comptes déjà prendre.")),
+      attente ? h("p", {className: "erreur"}, t`${pluriel(attente, t("carte"))} pas encore comparée${attente > 1 ? "s" : ""} : relance la fouille, elle reprend où elle s'est arrêtée.`) : "",
+      f.manques.length ? h("p", {className: "erreur"}, f.manques.join(" · ")) : "",
+      reste ? h("label", {}, h("input", {type: "checkbox", checked: tousF, "data-foyer": "tous-f", onchange: e => { tousF = e.target.checked; enGardantFoyer(dessinerFiche); }}), " ", t`Montrer aussi les ${reste} sans intérêt`) : ""),
+    offres.length ? h("div", {className: "defile"}, h("table", {}, entete([t("Carte"), t("Autres offres (en jaune, celle-ci)"), t("Place"), t(">Prix"), t("Dans quel colis"), ""]), h("tbody", {}, offres.map(x => ligneFiche(x, choisie))))) : ""));
 }
 
 /* ---------- messages : demander une photo des cartes « à vérifier » */

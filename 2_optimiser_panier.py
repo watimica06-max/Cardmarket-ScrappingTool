@@ -35,7 +35,7 @@ from datetime import datetime, timedelta
 from html import escape
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import numpy as np
 import pandas as pd
@@ -50,6 +50,7 @@ FRAIS_CSV = DOSSIER / "frais_port.csv"
 VENDEURS_CSV = DOSSIER / "vendeurs.csv"
 LISTES = DOSSIER / "listes.json"        # écrit par le script 1
 HISTORIQUE = DOSSIER / "historique.db"  # écrit par le script 1
+FOUILLES = DOSSIER / "fouilles.json"    # écrit par le script 6
 CORRECTIONS = DOSSIER / "corrections.json"      # offres écartées ou dont l'état est corrigé depuis le cockpit
 SORTIE = DOSSIER / "panier_a_acheter.html"
 
@@ -226,6 +227,20 @@ def accepte(lien, etat):
     return not m or etat in ETATS and ETATS.index(etat) < int(m.group(1))
 
 
+def etat_reel(corrections, vendeur, lien, etat, langue, reverse, prix, commentaire, seule):
+    """(état, vérif) de cette offre après les corrections faites à la main et l'encre signalée, ou None si elle est écartée."""
+    verif, c = "", trouver_correction(corrections, vendeur, lien, etat, langue, reverse, prix, seule)
+    if c and (c["avis"] == "ecarter" or c["avis"] != "ok" and not accepte(lien, c["avis"])):
+        return None
+    if c:
+        etat, verif = (etat, "ok") if c["avis"] == "ok" else (c["avis"], etat)
+    if not verif and etat != "PO" and defauts(commentaire, ENCRE) and not defauts(commentaire):
+        if not accepte(lien, "PO"):
+            return None
+        etat, verif = "PO", etat
+    return etat, verif
+
+
 def lire_listings():
     """Renvoie (cartes, offres conformes, alertes)."""
     if not LISTINGS.exists():
@@ -269,19 +284,15 @@ def lire_listings():
         if not bonnes:
             alertes.append(f"{premiere['Carte']} : aucune offre conforme")
         for o in bonnes:
-            etat, verif, prix = o["Etat"], "", float(o["Prix"].replace(",", "."))
+            etat, prix, commentaire, siennes = o["Etat"], float(o["Prix"].replace(",", ".")), o.get("Commentaire", ""), ()
+            memes = set()
             if o["Vendeur"].lower() in corriges:
+                siennes = corrections
                 memes = {p["Prix"] for p in bonnes if all(p[k] == o[k] for k in ("Vendeur", "Etat", "Langue", "Reverse"))}
-                c = trouver_correction(corrections, o["Vendeur"], lien, etat, o["Langue"], o["Reverse"] == "oui", prix, len(memes) == 1)
-                if c and (c["avis"] == "ecarter" or c["avis"] != "ok" and not accepte(lien, c["avis"])):
-                    continue
-                if c:
-                    etat, verif = (etat, "ok") if c["avis"] == "ok" else (c["avis"], etat)
-            commentaire = o.get("Commentaire", "")
-            if not verif and etat != "PO" and defauts(commentaire, ENCRE) and not defauts(commentaire):
-                if not accepte(lien, "PO"):
-                    continue
-                etat, verif = "PO", etat
+            reel = etat_reel(siennes, o["Vendeur"], lien, etat, o["Langue"], o["Reverse"] == "oui", prix, commentaire, len(memes) == 1)
+            if not reel:
+                continue
+            etat, verif = reel
             offres.append(Offre(i, o["Vendeur"], etat, o["Langue"], o["Reverse"] == "oui", prix, int(o["Stock"] or 1), o["Relevé le"],
                                 commentaire, verif))
     alertes += [f"{n} offre(s) sans frais de port connus ({lieux.PAYS.get(p, (0, p))[1]}) : charge les tarifs dans « Frais de port »"
@@ -825,7 +836,10 @@ def _marche(config, reglages):
     """
     cartes, offres, _, _ = preparer(config)
     voulus, exclus = config.cartes and set(config.cartes), {v.lower() for v in config.exclus}
-    m = SimpleNamespace(cartes=cartes, offres=offres, bonus=dict(reglages.bonus), frais=lire_frais(), groupes=defaultdict(list),
+    frais = lire_frais()
+    # cartes trouvées en fouillant un vendeur et mises dans un colis : elles y restent, sans être cherchées ailleurs
+    hors = ajouter_fouillees(cartes, offres, reglages.gardes, frais)
+    m = SimpleNamespace(cartes=cartes, offres=offres, hors=hors, bonus=dict(reglages.bonus), frais=frais, groupes=defaultdict(list),
                         noms={}, quantites={}, references={})          # noms : cartes cherchées ici
     parts, vues = {p: round(min(x[3] for x in lignes) / max(1, reglages.par_colis), 2) for p, lignes in m.frais.items() if lignes}, set()
     m.part = parts.get(CHEZ_MOI) or min(parts.values(), default=0.0)
@@ -833,7 +847,7 @@ def _marche(config, reglages):
     for o in offres:
         carte = cartes[o.carte]
         cle = carte.lien.split("?")[0], bool(re.search(r"isReverseHolo=Y", carte.lien, re.I))
-        if voulus is None or carte.lien in voulus:
+        if o.carte not in hors and (voulus is None or carte.lien in voulus):
             m.noms.setdefault(cle, carte)
         m.quantites[cle] = max(carte.quantite, m.quantites.get(cle, 0))
         signature = (*cle, o.vendeur, o.etat, o.langue, o.reverse, o.prix)
@@ -845,6 +859,67 @@ def _marche(config, reglages):
         groupe.sort(key=lambda o: o.prix)
         m.references[cle] = _reference([(o.vendeur, (o.prix + m.part_de(o.vendeur)) / m.bonus[o.etat], o.reverse) for o in groupe], cle[1])
     return m
+
+
+def lire_fouilles():
+    try:
+        d = json.loads(FOUILLES.read_text(encoding="utf-8")) if FOUILLES.exists() else {}
+    except ValueError:                         # sans les fouilles, tout le reste se calcule quand même
+        print(f"{FOUILLES.name} est illisible : les cartes trouvées en fouillant un vendeur ne sont pas comptées.")
+        d = {}
+    return {"vendeurs": d.get("vendeurs", {}), "marche": d.get("marche", {})}
+
+
+def _offres_fouillees(i, entree, lien, frais, corrections, reverse):
+    """Les offres du marché relevé pendant une fouille, normales ou Reverse, comme celles du relevé."""
+    reglages, classes, offres = lieux.lire(), lire_vendeurs(), []
+    releve = datetime.strptime(entree["date"], "%Y-%m-%d %H:%M").strftime("%d/%m/%Y %H:%M")
+    absents = {v.lower() for v in lieux.en_vacances((x["vendeur"], releve) for x in entree["offres"])}
+    for x in entree["offres"]:
+        v = x["vendeur"].lower()
+        if x["pays"]:
+            PAYS_VENDEUR.setdefault(v, x["pays"])
+        if x["suivi"]:
+            VENDEURS_SUIVI.add(v)
+        if VENTES.get(v, "") == "":
+            VENTES[v] = x["ventes"]
+            if classes.get(v, not str(x["ventes"]).isdigit() or int(x["ventes"]) < VENTES_NOUVEAU):
+                NOUVEAUX_VENDEURS.add(v)
+        pays = pays_vendeur(x["vendeur"])
+        if x["reverse"] != reverse or x["etat"] not in ETATS or x["prix"] >= PRIX_FACTICE or v in VENDEURS_EXCLUS or v in absents or not lieux.accepte(pays, reglages) or pays not in frais:
+            continue
+        seule = len({p["prix"] for p in entree["offres"] if all(p[k] == x[k] for k in ("vendeur", "etat", "langue", "reverse"))}) == 1
+        reel = etat_reel(corrections, x["vendeur"], lien, x["etat"], x["langue"], x["reverse"], x["prix"], x["commentaire"], seule)
+        if reel:
+            offres.append(Offre(i, x["vendeur"], reel[0], x["langue"], x["reverse"], x["prix"], x["stock"], releve, x["commentaire"], reel[1]))
+    return offres
+
+
+def _adresse_fouillee(cle):
+    chemin, code = cle.rsplit("|", 1)
+    return f"{BASE}/en/Pokemon/Products/Singles/{chemin}?language={code}"
+
+
+def ajouter_fouillees(cartes, offres, gardes, frais):
+    """Complète cartes et offres avec les cartes des colis gardés qui viennent d'une fouille. Renvoie leurs positions."""
+    suivies, voulues = {unquote(c.lien.split("?")[0]) for c in cartes}, Counter()
+    for g in gardes:
+        for x in g["lignes"]:
+            if unquote(x["lien"].split("?")[0]) not in suivies:
+                voulues[x["lien"].split("?")[0], x["langue"], x["reverse"]] += x["quantite"]
+    if not voulues:
+        return set()
+    hors, corrections = set(), lire_corrections()
+    for cle, entree in lire_fouilles()["marche"].items():
+        lien = _adresse_fouillee(cle)
+        for (chemin, langue, reverse), quantite in voulues.items():
+            if chemin == lien.split("?")[0]:
+                trouvees = [o for o in _offres_fouillees(len(cartes), entree, lien, frais, corrections, reverse) if o.langue == langue]
+                if trouvees:
+                    hors.add(len(cartes))
+                    cartes.append(Carte(entree["nom"], quantite, lien))
+                    offres.extend(trouvees)
+    return hors
 
 
 def _filtre(config, reglages):
@@ -1012,6 +1087,68 @@ def nouveautes(config, reglages, jours=0):
             "premier": min(dates, default=None), "dernier": max(dates, default=None)}
 
 
+def _ligne_vendeur(m, nom, o, groupe, r, voulue, reglages):
+    """Une offre de ce vendeur, sa place et l'avis à son sujet. groupe : les offres de la même carte, r : sa valeur ramenée à une PO."""
+    b = m.bonus.get(o.etat)
+    valeur, abimee = r * b if r and b else None, bool(not o.verif and defauts(o.commentaire))
+    couts = {}
+    for p in groupe:
+        if p.vendeur != nom:
+            couts[p.vendeur] = min(couts.get(p.vendeur, 1e9), (p.prix + m.part_de(p.vendeur)) / m.bonus[p.etat])
+    mien, pareil, moindre = (o.prix + m.part_de(nom)) / b if b else None, None, None
+    if abimee:
+        avis = "abimee"
+    elif valeur is None:
+        avis = "sans repère"
+    else:
+        avis, pareil, moindre = _avis(o, groupe, valeur, m, reglages)
+    return {
+        "carte": m.cartes[o.carte].nom, "lien": m.cartes[o.carte].lien, "etat": o.etat, "langue": o.langue, "reverse": o.reverse, "prix": o.prix,
+        "stock": o.stock, "voulue": voulue, "commentaire": o.commentaire, "verif": o.verif, "releve": o.releve,
+        "valeur": None if valeur is None else round(valeur, 2), "avis": avis,
+        "rang": None if mien is None else 1 + sum(c < mien - 1e-9 for c in couts.values()), "sur": 1 + len(couts),
+        **{k: x and {"cout": round(x[0], 2), "prix": x[1].prix, "etat": x[1].etat, "vendeur": x[1].vendeur}
+           for k, x in (("pareil", pareil), ("moindre", moindre))},
+        "ailleurs": [[p.prix, p.etat, p.reverse, p.vendeur] for p in groupe if p.vendeur != nom][:8]}
+
+
+def _ranger(lignes):
+    """Du plus intéressant au moins intéressant."""
+    ordre = {"affaire": 0, "complement": 1, "trancher": 2, "normale": 3, "chere": 4, "sans repère": 5, "abimee": 6}
+    lignes.sort(key=lambda x: (ordre[x["avis"]], x["prix"] - (x["valeur"] or 0), x["carte"]))
+
+
+def fouille(config, reglages, nom):
+    """
+    Les annonces trouvées en fouillant ce vendeur, jugées comme ses cartes des listes. Une carte n'est comparée qu'à la même
+    version (langue, Reverse ou non). Le port n'est pas compté : une fouille sert à compléter un colis déjà décidé.
+    """
+    m, d = _marche(config, reglages), lire_fouilles()
+    nom, f = next(((v, x) for v, x in d["vendeurs"].items() if v.lower() == nom.strip().lower()), (nom, None))
+    if not f:
+        return {"nom": nom, "fouille": None, "offres": []}
+    suivies = {unquote(c.lien.split("?")[0]) for i, c in enumerate(m.cartes) if i not in m.hors}
+    resultat, attente, corrections, exclus = [], [], lire_corrections(), {v.lower() for v in config.exclus}
+    for x in f["offres"]:
+        entree, lien = d["marche"].get(x["marche"]), _adresse_fouillee(x["marche"])
+        if lien.split("?")[0] in suivies:      # ajoutée à une liste depuis
+            continue
+        if not entree:
+            attente.append(x["nom"])
+            continue
+        m.cartes.append(Carte(x["nom"], x["quantite"], lien))
+        tous = [o for o in _offres_fouillees(len(m.cartes) - 1, entree, lien, m.frais, corrections, x["reverse"])
+                if o.langue == x["langue"] and o.vendeur.lower() not in exclus]
+        o = next((o for o in tous if o.vendeur.lower() == nom.lower() and x["etat"] in (o.etat, o.verif) and abs(o.prix - x["prix"]) < 0.005), None)
+        if not o:                              # écartée depuis, ou vendeur exclu ou en vacances
+            continue
+        groupe = sorted((p for p in tous if p.verif or not defauts(p.commentaire)), key=lambda p: p.prix)
+        r = _reference([(p.vendeur, (p.prix + m.part_de(p.vendeur)) / m.bonus[p.etat], False) for p in groupe], False)
+        resultat.append(_ligne_vendeur(m, o.vendeur, o, groupe, r, x["quantite"], reglages))
+    _ranger(resultat)
+    return {"nom": nom, "fouille": {k: f[k] for k in ("date", "filtres", "annonce", "lues", "refus", "restantes", "manques")}, "offres": resultat, "attente": attente}
+
+
 def vendeur(config, reglages, nom):
     """
     Les cartes de toutes les listes en vente chez un vendeur, et la place de chaque offre parmi les autres vendeurs.
@@ -1025,32 +1162,11 @@ def vendeur(config, reglages, nom):
         lien = m.cartes[o.carte].lien
         cle = lien.split("?")[0], bool(re.search(r"isReverseHolo=Y", lien, re.I))
         signature = (*cle, o.etat, o.langue, o.reverse, o.prix)
-        if o.vendeur != nom or signature in vues:
+        if o.vendeur != nom or o.carte in m.hors or signature in vues:
             continue
         vues.add(signature)
-        r, groupe, b = m.references.get(cle), m.groupes.get(cle, []), m.bonus.get(o.etat)
-        valeur, abimee = r * b if r and b else None, bool(not o.verif and defauts(o.commentaire))
-        couts = {}
-        for p in groupe:
-            if p.vendeur != nom:
-                couts[p.vendeur] = min(couts.get(p.vendeur, 1e9), (p.prix + m.part_de(p.vendeur)) / m.bonus[p.etat])
-        mien, pareil, moindre = (o.prix + m.part_de(nom)) / b if b else None, None, None
-        if abimee:
-            avis = "abimee"
-        elif valeur is None:
-            avis = "sans repère"
-        else:
-            avis, pareil, moindre = _avis(o, groupe, valeur, m, reglages)
-        resultat.append({
-            "carte": m.cartes[o.carte].nom, "lien": lien, "etat": o.etat, "langue": o.langue, "reverse": o.reverse, "prix": o.prix,
-            "stock": o.stock, "voulue": m.quantites[cle], "commentaire": o.commentaire, "verif": o.verif, "releve": o.releve,
-            "valeur": None if valeur is None else round(valeur, 2), "avis": avis,
-            "rang": None if mien is None else 1 + sum(c < mien - 1e-9 for c in couts.values()), "sur": 1 + len(couts),
-            **{k: x and {"cout": round(x[0], 2), "prix": x[1].prix, "etat": x[1].etat, "vendeur": x[1].vendeur}
-               for k, x in (("pareil", pareil), ("moindre", moindre))},
-            "ailleurs": [[p.prix, p.etat, p.reverse, p.vendeur] for p in groupe if p.vendeur != nom][:8]})
-    ordre = {"affaire": 0, "complement": 1, "trancher": 2, "normale": 3, "chere": 4, "sans repère": 5, "abimee": 6}
-    resultat.sort(key=lambda x: (ordre[x["avis"]], x["prix"] - (x["valeur"] or 0), x["carte"]))
+        resultat.append(_ligne_vendeur(m, nom, o, m.groupes.get(cle, []), m.references.get(cle), m.quantites[cle], reglages))
+    _ranger(resultat)
     return {"nom": nom, "connu": nom in noms, "ventes": VENTES.get(nom.lower(), ""), "nouveau": nom.lower() in NOUVEAUX_VENDEURS,
             "pays": pays_vendeur(nom), "tranches": tranches(m.frais, nom), "offres": resultat, "vendeurs": noms}
 

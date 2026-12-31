@@ -46,7 +46,7 @@ _numeros = count(1)
 
 def version():
     """Change dès que le programme est modifié : le cockpit déjà ouvert sait alors qu'il doit redémarrer."""
-    return ",".join(str((RACINE / f).stat().st_mtime_ns) for f in ("cockpit.py", "1_scrap_listings.py", "3_ventes.py", "4_messages.py", "5_envois.py", "logos.py", "pays.py"))
+    return ",".join(str((RACINE / f).stat().st_mtime_ns) for f in ("cockpit.py", "1_scrap_listings.py", "3_ventes.py", "4_messages.py", "5_envois.py", "6_fouille.py", "logos.py", "pays.py"))
 
 
 VERSION = version()
@@ -101,6 +101,7 @@ scrap = charger("1_scrap_listings.py")
 ventes = charger("3_ventes.py")
 messages = charger("4_messages.py")
 envois = charger("5_envois.py")
+fouille = charger("6_fouille.py")
 logos = envois.logos
 
 
@@ -244,6 +245,16 @@ class Releve:
                 notifier("Listes : terminé" if reussi else "Listes : à regarder", "Le détail est dans le cockpit.")
             return reussi
         self.lancer("listes", travail)
+
+    def fouiller(self, vendeur, filtres, sauf, adresse, delai):
+        def travail(automate):
+            self.relais = scrap.Relais(adresse + "relais") if adresse else None
+            automate.delai = delai
+            reussi = fouille.travailler(vendeur, filtres, sauf, automate, self.stop.is_set, self.connexion, self.relais)
+            if self.relais and not self.stop.is_set():
+                notifier("Fouille : terminée" if reussi else "Fouille : à regarder", "Le résultat est sur la page du vendeur.")
+            return reussi
+        self.lancer("fouille", travail)
 
     def lire_commandes(self, tout, adresse, delai):
         def travail(automate):
@@ -704,6 +715,26 @@ class Cockpit:
         """Les cartes de tes listes chez un vendeur."""
         return self._acheter(corps, lambda o, config, reglages: o.vendeur(config, reglages, str(corps.get("vendeur") or "")))
 
+    def fouille(self, corps):
+        """Les annonces trouvées en fouillant un vendeur, avec leur avis."""
+        return self._acheter(corps, lambda o, config, reglages: o.fouille(config, reglages, str(corps.get("vendeur") or "")))
+
+    def lancer_fouille(self, corps):
+        """Lit les annonces d'un vendeur qui passent les filtres choisis, puis leurs prix ailleurs."""
+        if sys.platform != "win32":
+            raise Erreur("La fouille ne marche que sous Windows.")
+        vendeur = str(corps.get("vendeur") or "").strip()
+        try:
+            delai = min(600, max(10, int(corps.get("delai") or scrap.DELAI_ALERTE)))
+            filtres = fouille.verifier_filtres(vendeur, corps.get("filtres") or {})
+            sauf = [str(x) for x in corps.get("sauf") or []]
+        except (TypeError, AttributeError):
+            raise Erreur("Demande illisible.")
+        except ValueError as e:
+            raise Erreur("Demande illisible." if "could not convert" in str(e) or "invalid literal" in str(e) else str(e))
+        self.releve.fouiller(vendeur, filtres, sauf, self.adresse if corps.get("fond", True) else "", delai)
+        return self.releve.etat()
+
     def historique(self, corps):
         return charger("2_optimiser_panier.py").historique_carte(str(corps.get("lien") or ""))
 
@@ -965,7 +996,7 @@ class Requete(BaseHTTPRequestHandler):
                    "/api/messages/envoyer": c.envoyer_messages, "/api/releve/stop": c.arreter_releve,
                    "/api/releve/reprendre": c.reprendre,
                    "/api/releve/connecte": c.confirmer_connexion, "/api/parcourir": c.parcourir, "/api/panier": c.panier,
-                   "/api/affaires": c.affaires, "/api/colis": c.colis, "/api/vendeur": c.vendeur, "/api/chez": c.chez, "/api/autour": c.autour, "/api/cartes": c.offres_cartes, "/api/vacances": c.vacances, "/api/nouveautes": c.nouveautes, "/api/historique": c.historique, "/api/correction": c.corriger,
+                   "/api/affaires": c.affaires, "/api/colis": c.colis, "/api/vendeur": c.vendeur, "/api/fouille": c.fouille, "/api/fouille/lancer": c.lancer_fouille, "/api/chez": c.chez, "/api/autour": c.autour, "/api/cartes": c.offres_cartes, "/api/vacances": c.vacances, "/api/nouveautes": c.nouveautes, "/api/historique": c.historique, "/api/correction": c.corriger,
                    "/api/vendeurs": c.corriger_vendeur, "/api/frais": c.enregistrer_frais, "/api/quitter": self.quitter,
                    "/api/redemarrer": self.redemarrer, "/api/langue": c.choisir_langue, "/api/reglages": c.regler,
                    "/api/ports": c.ports, "/api/ports/charger": c.charger_ports}

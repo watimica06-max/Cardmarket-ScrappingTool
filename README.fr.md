@@ -77,6 +77,8 @@ Par la suite, le bouton **Mettre à jour**, en bas du menu, relit tes achats, te
 
 Clique sur le nom d'un vendeur pour voir ses autres cartes. **Ajouter au colis** force une carte dans son colis, puis **Relancer le calcul** réorganise les autres colis autour.
 
+**Fouiller ses autres annonces**, sur la page d'un vendeur, cherche de bonnes affaires hors de tes listes pour compléter son colis. Tu choisis d'abord les filtres (prix, état, langue, Reverse, nom, extension) et le nombre de cartes à comparer : le cockpit ne lit que ces annonces, puis les prix des autres vendeurs pour chacune. Une carte trouvée ainsi peut aller dans le colis ; elle n'est jamais cherchée ailleurs.
+
 Une carte complète un colis si elle coûte au moins 10 % de moins que la même carte ailleurs, au même état ou mieux, port compris. Si un exemplaire en moins bon état est plus avantageux, elle n'est pas ajoutée d'office : la page du vendeur l'affiche **À toi de trancher** et explique pourquoi. Un lien sur chaque colis indique combien de cartes attendent ta décision.
 
 Le cockpit peut ajouter les cartes d'un colis, ou de tous les colis prêts, à ton panier Cardmarket, en arrière-plan après la première page. Il en profite pour mettre à jour les prix relevés des cartes ouvertes. Il ne passe jamais la commande.
@@ -148,6 +150,7 @@ Le relevé s'appuie sur la mise en page de Cardmarket : si le site change, il pe
 | `3_ventes.py` | Lecture de tes offres, prix conseillés et modification sur le site |
 | `4_messages.py` | Messages aux vendeurs : modèles, suivi et envoi |
 | `5_envois.py` | Lecture de tes commandes vendues et liste des cartes à préparer |
+| `6_fouille.py` | Fouille des annonces d'un vendeur, avec filtres |
 | `logos.py`, `logos.json` | Place de chaque série dans l'image des logos de Cardmarket, téléchargée au premier usage et mise à jour toute seule |
 
 ---

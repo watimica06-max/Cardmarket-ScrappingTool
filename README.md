@@ -77,6 +77,8 @@ Later on, the **Update** button at the bottom of the menu re-reads your purchase
 
 Click a seller name to see their other cards. **Add to the parcel** forces a card into their parcel, then **Run the calculation again** rearranges the other parcels around it.
 
+**Dig through their other listings**, on a seller's page, looks for bargains outside your lists to complete their parcel. You first choose the filters (price, condition, language, Reverse, name, expansion) and how many cards to compare: the cockpit reads only those listings, then other sellers' prices for each. A card found this way can go in the parcel; it is never searched for elsewhere.
+
 A card completes a parcel when it costs at least 10% less than the same card elsewhere, in the same condition or better, shipping included. If a copy in worse condition is a better buy, the card is not added automatically: the seller page marks it **Your call** and explains why. A link on each parcel shows how many cards are waiting for your decision.
 
 The cockpit can add the cards of one parcel, or of all ready parcels, to your Cardmarket cart, in the background after the first page. It also updates the scanned prices of the cards it opens. It never places the order.
@@ -150,6 +152,7 @@ The code and its comments are in French. `anglais.json` holds the English texts.
 | `3_ventes.py` | Reads your offers, suggests prices and changes them on the site |
 | `4_messages.py` | Messages to sellers: templates, tracking and sending |
 | `5_envois.py` | Reads the orders you sold and lists the cards to prepare |
+| `6_fouille.py` | Digs through a seller's listings, with filters |
 | `logos.py`, `logos.json` | Where each set is in Cardmarket's logo image, downloaded on first use and updated on its own |
 
 ---
