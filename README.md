@@ -27,7 +27,7 @@ It scans the offers for your Wants lists, works out the cheapest basket with shi
 
 **Shipments**: reads your unpaid, paid and sent orders, and sorts their cards by set, normal then Reverse, by number.
 
-**Settings**: your Wants lists, new sellers, shipping costs country by country, what you set aside, the message templates and your account.
+**Settings**: your Wants lists, new sellers, shipping costs country by country, your exclusions (cards, maximum prices, offers, sellers), the message templates and your account.
 
 The interface is available in English and French. Switch at the bottom of the menu.
 

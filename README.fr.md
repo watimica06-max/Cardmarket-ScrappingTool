@@ -27,7 +27,7 @@ Il relève les offres de tes listes Wants, calcule le panier le moins cher port 
 
 **Envois** : lit tes commandes non payées, payées et envoyées, et range leurs cartes par extension, normales puis Reverse, par numéro.
 
-**Réglages** : tes listes Wants, les nouveaux vendeurs, les frais de port pays par pays, ce que tu as écarté, les messages types et ton compte.
+**Réglages** : tes listes Wants, les nouveaux vendeurs, les frais de port pays par pays, tes exclusions (cartes, prix maximum, offres, vendeurs), les messages types et ton compte.
 
 L'interface existe en français et en anglais. Le choix se fait en bas du menu.
 

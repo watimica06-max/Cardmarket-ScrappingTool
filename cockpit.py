@@ -734,6 +734,25 @@ class Cockpit:
         except SystemExit as e:
             raise Erreur(str(e))
 
+    def vendues(self):
+        """Les offres jugées à la main qui ne sont plus au relevé. Sans certitude (carte pas relevée, vendeur en vacances, lecture arrêtée avant), rien."""
+        par, listings = {}, scrap.lire_listings()
+        for lien, lignes in listings.items():
+            if lignes and lignes[0].get("Relevé le"):
+                par.setdefault(lien.split("?")[0], []).extend(lignes)
+        absents, finies = {v.lower() for v in lieux.en_vacances((x.get("Vendeur"), x.get("Relevé le")) for l in listings.values() for x in l)}, []
+        for c in self.corrections()["corrections"]:
+            lignes = par.get(c["lien"].split("?")[0])
+            if not lignes or c["vendeur"].lower() in absents:
+                continue
+            prix = [float(x["Prix"].replace(",", ".")) for x in lignes if x.get("Prix")]
+            if any(scrap.est_coupee([x]) for x in lignes[:1]) and prix and c["prix"] >= max(prix):
+                continue
+            if not any(x["Vendeur"].lower() == c["vendeur"].lower() and x["Etat"] == c["etat"] and x["Langue"] == c["langue"]
+                       and (x["Reverse"] == "oui") == bool(c["reverse"]) for x in lignes if x.get("Vendeur")):
+                finies.append(c)
+        return {"vendues": finies}
+
     def corriger(self, corps):
         """Écarte une offre, corrige son état, le confirme, ou annule une correction (avis vide)."""
         optimiseur = charger("2_optimiser_panier.py")
@@ -892,7 +911,7 @@ class Requete(BaseHTTPRequestHandler):
         if chemin == "/api/releve":
             m = re.search(r"depuis=(\d+)", requete)
             return self.traiter(c.releve.etat, int(m.group(1)) if m else 0)
-        actions = {"/api/etat": c.etat, "/api/vendeurs": c.vendeurs, "/api/frais": c.frais, "/api/corrections": c.corrections, "/api/ventes": c.tableau_ventes,
+        actions = {"/api/etat": c.etat, "/api/vendeurs": c.vendeurs, "/api/frais": c.frais, "/api/corrections": c.corrections, "/api/vendues": c.vendues, "/api/ventes": c.tableau_ventes,
                    "/api/envois": c.tableau_envois, "/api/logos": lambda: {"positions": logos.positions()}}
         if chemin in actions:
             return self.traiter(actions[chemin])
