@@ -83,6 +83,8 @@ The cockpit can add the cards of one parcel, or of all ready parcels, to your Ca
 
 Once you have placed the order, click **Ordered**: the cards are no longer suggested or scanned. If the seller cancels one, open **Ordered** in **My parcels** and click **Cancelled by the seller**: it is looked for again, from the others.
 
+To tidy your lists, tick cards in **My cards** (already bought) or in **Settings**, **My exclusions** tab, then click **Remove from my Cardmarket lists**. Once you confirm, the cockpit deletes them one by one from your Wants lists on the site, in the background. It checks each deletion and stops at the slightest doubt. It cannot put them back.
+
 If a photo or a message from the seller changes things, the **Correct** menu skips the offer or fixes its condition. The correction applies everywhere and survives a new scan. **Who to buy it from?** compares a card across your other sellers, then across all sellers, shipping included.
 
 ![What's new: the deals that appeared since the previous scan](docs/images/en/nouveautes.png)

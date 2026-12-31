@@ -133,7 +133,7 @@ def adresse(url, r=None):
     L'adresse à ouvrir pour une carte. Celle des listes sert d'identifiant et contient toujours sellerCountry=12 :
     seul le filtre change, l'identifiant jamais.
     """
-    if "/Account/" in url or "/Users/" in url:      # une conversation, un profil : pas de filtre
+    if any(x in url for x in ("/Account/", "/Users/", "/Wants/")):      # une conversation, un profil, une liste : pas de filtre
         return url
     r = r or lire()
     avant, _, filtres = url.partition("?")

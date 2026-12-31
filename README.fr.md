@@ -83,6 +83,8 @@ Le cockpit peut ajouter les cartes d'un colis, ou de tous les colis prêts, à t
 
 Une fois la commande passée, clique sur **C'est commandé** : les cartes ne sont plus proposées ni relevées. Si le vendeur en annule une, ouvre **Commandé** dans **Mes colis** et clique sur **Annulée par le vendeur** : elle est de nouveau cherchée, chez les autres.
 
+Pour alléger tes listes, coche des cartes dans **Mes cartes** (déjà achetées) ou dans **Réglages**, onglet **Mes exclusions**, puis clique sur **Retirer de mes listes Cardmarket**. Après ta confirmation, le cockpit les supprime une à une de tes listes Wants sur le site, en arrière-plan. Il vérifie chaque suppression et s'arrête au moindre doute. Il ne peut pas les remettre.
+
 Si une photo ou un message du vendeur change la donne, le menu **Corriger** écarte l'offre ou rectifie son état. La correction vaut partout et reste après un nouveau relevé. **Chez qui la prendre ?** compare une carte chez tes autres vendeurs, puis chez tous les vendeurs, port compris.
 
 ![Nouveautés : les affaires apparues depuis le relevé précédent](docs/images/fr/nouveautes.png)

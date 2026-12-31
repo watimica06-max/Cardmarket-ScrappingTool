@@ -65,7 +65,8 @@ from datetime import datetime, timedelta
 from html import unescape
 from itertools import count
 from pathlib import Path
-from urllib.parse import parse_qsl, unquote
+from types import SimpleNamespace
+from urllib.parse import parse_qsl, quote, unquote
 
 from bs4 import BeautifulSoup
 
@@ -915,6 +916,22 @@ while ($null -ne ($ligne = [Console]::In.ReadLine())) {
     }
     $p = Page ([int64]$h)
     if (-not $p) { [Console]::Out.WriteLine('vide'); continue }
+    if ($commande -eq 'retirer') {
+      # liste Wants : clique sur la corbeille de la premiere ligne de cette carte, reconnue a l'identifiant du bouton
+      $actif = $cachePlein.Activate()
+      try { $elements = $p[0].FindAll($tout, [System.Windows.Automation.Condition]::TrueCondition) } finally { $actif.Dispose() }
+      $voulue = [uri]::UnescapeDataString($numero); $ici = ''; $reponse = 'non'
+      foreach ($e in $elements) {
+        $v = [string]$e.GetCachedPropertyValue($Valeur::ValueProperty)
+        if ($v -match '/Products/Singles/([^?#]+)') { $ici = [uri]::UnescapeDataString($Matches[1]) }
+        elseif ($ici -ceq $voulue -and $e.GetCachedPropertyValue($A::ControlTypeProperty) -eq [System.Windows.Automation.ControlType]::Button -and $e.Current.AutomationId -cmatch '^deleteWant[0-9a-f]+$') {
+          if ($e.Current.IsEnabled) { $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $reponse = 'ok' }
+          break
+        }
+      }
+      [Console]::Out.WriteLine($reponse)
+      continue
+    }
     if ($commande -eq 'stylo') {
       # ouvre la modification de mon offre : le numero-ieme bouton Edit de la page, si elle est bien a ce prix
       $actif = $cachePlein.Activate()
@@ -1190,6 +1207,10 @@ class Windows:
     def relais_ouvert(self):
         return bool(self.fenetre and self.u.IsWindow(self.fenetre))
 
+    def sur_relais(self):
+        """La page relais est-elle affichée dans la fenêtre du relevé ?"""
+        return self.relais_ouvert() and self._titre(self.fenetre).startswith(TITRE_RELAIS)
+
     def suivante(self):
         """Suit le lien de la page relais. Faux si cette page n'est pas affichée."""
         return self.lecteur.demander("suivante", self.fenetre) == "ok"
@@ -1306,6 +1327,11 @@ class Windows:
     def ouvrir_modification(self, hwnd, numero, prix):
         """Clique sur le n° numero des boutons « Edit » de la page, si l'offre est bien à ce prix. None si on ne sait pas."""
         reponse = self.lecteur.demander(f"stylo {hwnd} {numero}", f"{prix:.2f}".replace(".", ","))
+        return None if reponse is None else reponse == "ok"
+
+    def retirer_want(self, hwnd, chemin):
+        """Clique sur la corbeille de cette carte dans la liste Wants affichée. None si on ne sait pas."""
+        reponse = self.lecteur.demander(f"retirer {hwnd}", quote(chemin))
         return None if reponse is None else reponse == "ok"
 
     def formulaire(self, hwnd, prix=None):
@@ -1782,13 +1808,22 @@ def attendre_retour(automate, relais, pause, raison):
     automate.alerte = ""
 
 
-def visiter(pages, faire, automate, relais, pause, verbe="Le travail"):
+def visiter(pages, faire, automate, relais, pause, verbe="Le travail", ranger_seul=False):
     """
     Ouvre ces pages une à une et appelle faire(page, pause), avec pause=None si la page est illisible. En arrière-plan
     dès la première page faite, quand c'est possible ; sinon au premier plan. faire peut ajouter des pages à la liste,
     et peut être rappelée pour la même page si la fenêtre s'est perdue en route.
+    ranger_seul : la fenêtre se range dès que la première page s'affiche, sans attendre qu'elle soit faite (une page peut être longue).
     """
     faites, rangee = 0, False
+
+    def prevenir(fond):
+        """Range la fenêtre et dit que la place est libre."""
+        fond.ranger()
+        print(f"{verbe} se fait en arrière-plan : tu peux utiliser ton PC. Laisse la session Windows ouverte.")
+        if automate.notifier:
+            automate.notifier("Tu peux faire autre chose", f"{verbe} continue en arrière-plan. Je te préviens si j'ai besoin de toi.")
+
     if relais:
         fond = Fond(automate, relais, pause)
         automate.sys.eveille(True)
@@ -1802,16 +1837,15 @@ def visiter(pages, faire, automate, relais, pause, verbe="Le travail"):
                         if ouverte is False:
                             rangee = fond.rangee
                             break
+                        if ranger_seul and ouverte and not fond.rangee:
+                            prevenir(fond)
                         faire(pages[0], fond.pause if ouverte else None)
                     except Perdue:
                         continue
                     pages.pop(0)
                     faites += 1
                     if ouverte and pages and not fond.rangee:      # le retour au relais est vérifié à la page suivante
-                        fond.ranger()
-                        print(f"{verbe} se fait en arrière-plan : tu peux utiliser ton PC. Laisse la session Windows ouverte.")
-                        if automate.notifier:
-                            automate.notifier("Tu peux faire autre chose", f"{verbe} continue en arrière-plan. Je te préviens si j'ai besoin de toi.")
+                        prevenir(fond)
         finally:
             fond.fermer()
             automate.sys.eveille(False)
@@ -1825,6 +1859,164 @@ def visiter(pages, faire, automate, relais, pause, verbe="Le travail"):
         faire(pages[0], pause if lisible else None)
         automate.fermer_onglet()
         pages.pop(0)
+
+
+# ---------------------------------------------------------------- listes Wants
+
+def page_liste(numero, nom=""):
+    """La page d'une liste Wants, pour Fond et visiter()."""
+    return SimpleNamespace(nom=f"La liste {nom or numero}", chemin=f"/Wants/{numero}", url=f"{BASE}/en/Pokemon/Wants/{numero}")
+
+
+def sur_liste(fiche, numero):
+    """Cette liste est-elle affichée, session ouverte ?"""
+    return bool(fiche and re.search(rf"/Wants/{numero}(?![/\d])", fiche[0]) and not deconnecte(fiche[2]))
+
+
+def liste_vide(numero):
+    """Cette liste était-elle vide la dernière fois ?"""
+    return lire_listes().get(numero, {}).get("cartes") == []
+
+
+def lire_liste_affichee(automate, numero, pause):
+    """(souhaits, alertes) de la liste déjà affichée, une fois qu'elle ne bouge plus ; ([], []) si elle est vide, None si elle ne se lit pas."""
+    depuis = avant = None
+    while True:
+        fiche, maintenant = automate.lire(), time.monotonic()
+        if automate.page and (not fiche or sur_liste(fiche, numero)):
+            lue = analyser_wants(fiche[2]) if fiche else None
+            if depuis is None or lue != avant:
+                depuis, avant = maintenant, lue
+            if lue and maintenant - depuis > 1.5:          # plus rien ne bouge
+                return lue
+            if not lue and maintenant - depuis > 10:
+                vide = fiche and (liste_vide(numero) or any(re.match(r"0 Wants\b", texte) for texte, *_ in fiche[2]))
+                return ([], []) if vide else None
+        else:                                  # connexion, vérification, autre page : on attend
+            depuis = None
+            automate._signaler_absence()
+        pause()
+
+
+def chemin_de(lien):
+    """« .../Products/Singles/EX-Dragon/Absol-DR1?language=2 » -> « EX-Dragon/Absol-DR1 »"""
+    m = re.search(r"/Products/Singles/([^?#]+)", lien)
+    return unquote(m.group(1)) if m else ""
+
+
+def noter_wants(numero, souhaits):
+    """Recopie une liste lue sur le site dans le fichier et dans les listes suivies."""
+    cartes = lire_source(ecrire_wants(souhaits, numero))[0] if souhaits else []
+    if not souhaits:
+        ecrire_wants([], numero)
+
+    def action(listes):
+        if numero in listes:
+            listes[numero]["cartes"] = [{"lien": s.url, "nom": s.nom, "quantite": s.quantite} for s in cartes]
+    modifier_listes(action)
+
+
+def retirer_wants(demandes, automate, arret, connexion, relais=None):
+    """
+    Supprime des cartes de listes Wants sur le site. demandes : {numéro: (nom de la liste, {chemin: nom de la carte})}.
+    Une carte à la fois : le clic ne compte que si la liste relue a exactement cette ligne en moins ; au moindre doute, on
+    s'arrête. Renvoie vrai si toutes ont été retirées.
+    """
+    def pause():
+        if arret():
+            raise KeyboardInterrupt
+        time.sleep(0.3)
+
+    nombre = sum(len(cartes) for _, cartes in demandes.values())
+    compte = {"traitees": 0, "retirees": 0, "ratees": 0}
+    traitees = {}                              # (numéro, chemin) -> résultat : une page reprise ne recompte rien
+
+    def resultat(numero, chemin, texte, reussi):
+        if (numero, chemin) in traitees:
+            return
+        traitees[numero, chemin] = reussi
+        compte["traitees"] += 1
+        compte["retirees" if reussi else "ratees"] += 1
+        print(f"[{compte['traitees']}/{nombre}] {demandes[numero][1][chemin]}\n  {'' if reussi else '! '}{texte}")
+
+    def confirmer(numero, chemin, avant):
+        """La liste après le clic, si elle a perdu cette ligne et aucune autre ; "autre" si elle a changé autrement ; None sans réponse."""
+        attendue, fin, vide = list(avant), time.monotonic() + CONFIRMATION, None
+        attendue.remove(chemin)
+        while time.monotonic() < fin:          # sans regarder l'arrêt : on veut savoir si ce clic a compté
+            time.sleep(0.4)
+            fiche = automate.lire()
+            if not sur_liste(fiche, numero) or not connecte(fiche[2]):
+                vide = None
+                continue
+            lue = analyser_wants(fiche[2])
+            if not lue:                        # plus aucune carte : seulement si c'était la dernière, et que ça dure
+                vide = vide or time.monotonic()
+                if not attendue and time.monotonic() - vide > 3:
+                    return []
+                continue
+            vide, ici = None, [s.chemin for s in lue[0]]
+            if sorted(map(unquote, ici)) == sorted(attendue):
+                return lue[0]
+            if len(ici) < len(attendue):       # page en cours d'affichage, ou plus de lignes parties que prévu
+                time.sleep(2)
+                encore = analyser_wants((automate.lire() or ("", False, []))[2])
+                if encore and sorted(unquote(s.chemin) for s in encore[0]) == sorted(attendue):
+                    return encore[0]
+                if encore and len(encore[0]) < len(attendue):
+                    return "autre"
+        return None
+
+    def faire(p, attendre):
+        numero, (nom, cartes) = p.numero, demandes[p.numero]
+        lue = lire_liste_affichee(automate, numero, attendre) if attendre else None
+        if not lue:
+            for c in cartes:
+                resultat(numero, c, f"liste « {nom} » illisible, rien n'a été retiré", False)
+            return
+        souhaits = lue[0]
+        time.sleep(PAGE_PRETE)                 # les scripts du site se chargent
+        for c in cartes:
+            retirees = 0
+            while any(unquote(s.chemin) == c for s in souhaits):
+                attendre()                     # l'arrêt demandé est pris en compte entre deux cartes
+                if automate.sys.retirer_want(automate.page[0], c) is False:
+                    resultat(numero, c, f"bouton de suppression introuvable dans « {nom} »", False)
+                    break
+                apres = confirmer(numero, c, [unquote(s.chemin) for s in souhaits])
+                if apres is None or apres == "autre":
+                    resultat(numero, c, "non confirmé par le site : vérifie ta liste" if apres is None else "la liste n'a pas changé comme prévu : vérifie-la sur le site", False)
+                    print("Dans le doute, j'arrête là.")
+                    del pages[1:]
+                    return
+                souhaits, retirees = apres, retirees + 1
+                noter_wants(numero, souhaits)
+            else:
+                resultat(numero, c, f"retirée de « {nom} »" if retirees else f"n'était déjà plus dans « {nom} »", True)
+        noter_wants(numero, souhaits)
+        if getattr(automate, "fond", False) and len(pages) > 1:      # chaque suppression recharge la page : on revient au relais
+            for _ in range(sum(traitees.get((numero, c), False) for c in cartes) + 1):
+                if automate.sys.sur_relais():
+                    break
+                automate.sys.reculer(0)
+                time.sleep(0.7)
+
+    pages = []
+    for numero, (nom, _) in demandes.items():
+        p = page_liste(numero, nom)
+        p.numero = numero
+        pages.append(p)
+    print("Reste devant l'écran pour la première liste : la suite se fait en arrière-plan." if relais
+          else "Ne touche ni au clavier ni à la souris pendant ce temps.")
+    try:
+        ouvrir_session(automate, connexion, pause)
+        visiter(pages, faire, automate, relais, pause, "Le ménage dans tes listes", ranger_seul=True)
+    except KeyboardInterrupt:
+        print("\nArrêté.")
+    finally:
+        automate.sys.fermer()
+    print(f"\n{compte['retirees']} carte(s) sur {nombre} retirée(s) de tes listes.")
+    return compte["retirees"] == nombre
 
 
 # ---------------------------------------------------------------- remplir le panier Cardmarket
@@ -2215,18 +2407,80 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
             ratees += lot
         return ratees + restantes
 
+    def ranger_fond(fond):
+        """Range la fenêtre du relevé et dit que la place est libre."""
+        fond.ranger()
+        print("La suite se fait en arrière-plan : tu peux utiliser ton PC. La fenêtre du relevé est rangée en bas à "
+              "droite de l'écran ; laisse la session Windows ouverte.")
+        if automate.notifier:
+            automate.notifier("Tu peux faire autre chose", "Le relevé continue en arrière-plan. Je te préviens si j'ai besoin de toi.")
+
+    def lire_listes_en_fond():
+        """
+        Lit les listes Wants dans la fenêtre du relevé, rangée dès la première. Renvoie {source: ((souhaits, alertes), nom)}
+        et laisse la fenêtre ouverte pour les cartes ; une liste absente du résultat se relit au premier plan.
+        """
+        nonlocal fond_pret, relais
+        lues, a_lire = {}, [s for s in sources if id_wants(s)]
+        connues, f = {k: x["nom"] for k, x in lire_listes().items()}, Fond(automate, relais, pause)
+        automate.sys.eveille(True)
+        fond_pret = f
+        if not f.ouvrir():
+            fermer_fond()
+            return lues
+        for n, source in enumerate(a_lire):
+            numero = id_wants(source)
+            print(f"Lecture de la liste {connues.get(numero, numero)} ({n + 1} sur {len(a_lire)})...")
+            while True:
+                try:
+                    ouverte = f.aller(page_liste(numero, connues.get(numero, "")), not f.rangee)
+                    if ouverte is False:
+                        rangee = f.rangee
+                        fermer_fond()
+                        if rangee:
+                            attendre_retour(automate, relais, pause, FOND_IMPOSSIBLE)
+                        relais = None          # inutile de réessayer pour les cartes
+                        print("Je continue au premier plan : ne touche ni au clavier ni à la souris.")
+                        return lues
+                    if ouverte and not f.rangee and n:      # le retour au relais est vérifié à la deuxième liste
+                        ranger_fond(f)
+                    lue = lire_liste_affichee(automate, numero, f.pause) if ouverte else None
+                    break
+                except Perdue:
+                    continue
+            if lue:
+                lues[source] = lue, nom_depuis_titre(automate.page[1] if automate.page else "")
+            else:
+                print("  ! Liste illisible en arrière-plan, reprise au premier plan.")
+        if len(lues) < len(a_lire):            # il faut le clavier : la fenêtre se ferme, et on attend ton retour
+            rangee = f.rangee
+            fermer_fond()
+            if rangee:
+                attendre_retour(automate, relais, pause, "une liste ne se lit pas en arrière-plan. Reviens sur le cockpit et clique sur « Reprendre », puis laisse le PC tranquille.")
+        return lues
+
+    def fermer_fond():
+        nonlocal fond_pret
+        if fond_pret:
+            fond_pret.fermer()
+            automate.sys.eveille(False)
+        fond_pret = None
+
+    fond_pret = None                           # fenêtre du relevé déjà ouverte par la lecture des listes
+
     def lire_en_fond(cartes):
         """Lit ces cartes en arrière-plan dès que la première est lue. Renvoie celles qui restent."""
-        fond, ratees, echecs = Fond(automate, relais, pause), [], 0
+        nonlocal fond_pret
+        fond, ratees, echecs = fond_pret or Fond(automate, relais, pause), [], 0
         automate.sys.eveille(True)
         try:
-            if not fond.ouvrir():
+            if not fond_pret and not fond.ouvrir():
                 print("La fenêtre du relevé ne s'est pas ouverte : je continue au premier plan.")
                 return lire_directement(cartes[:1]) + lire_directement(cartes[1:])
             for n, s in enumerate(cartes):
                 while True:
                     try:
-                        ouverte = fond.aller(s, n < 2)
+                        ouverte = fond.aller(s, n < 2 and not fond.rangee)
                         if ouverte is False:
                             fond.fermer()
                             if fond.rangee:
@@ -2251,17 +2505,15 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
                     if echecs >= ECHECS_MAX:
                         return ratees + cartes[n + 1:]
                 if ouverte and n + 1 < len(cartes) and not fond.rangee:      # le retour au relais est vérifié à la carte suivante
-                    fond.ranger()
-                    print("La suite se fait en arrière-plan : tu peux utiliser ton PC. La fenêtre du relevé est rangée en bas à "
-                          "droite de l'écran ; laisse la session Windows ouverte.")
-                    if automate.notifier:
-                        automate.notifier("Tu peux faire autre chose", "Le relevé continue en arrière-plan. Je te préviens si j'ai besoin de toi.")
+                    ranger_fond(fond)
             return ratees
         finally:
+            fond_pret = None
             fond.fermer()
             automate.sys.eveille(False)
 
-    lire_cartes = lire_en_fond if relais else lire_directement
+    def lire_cartes(cartes):
+        return (lire_en_fond if relais else lire_directement)(cartes)
 
     def affichee(lot):
         return attendre_fiche(automate, lot, pause)
@@ -2273,21 +2525,7 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
         """La liste Wants lue directement : (souhaits, alertes), ou None s'il faut passer par Ctrl+S."""
         automate.nouvelle_page()
         webbrowser.open_new_tab(url)
-        depuis = avant = None
-        while True:
-            fiche, maintenant = automate.lire(), time.monotonic()
-            if automate.page and (not fiche or re.search(rf"/Wants/{wants}\b", fiche[0]) and not deconnecte(fiche[2])):
-                lue = analyser_wants(fiche[2]) if fiche else None
-                if depuis is None or lue != avant:
-                    depuis, avant = maintenant, lue
-                if lue and maintenant - depuis > 1.5:      # plus rien ne bouge
-                    return lue
-                if not lue and maintenant - depuis > 10:
-                    return None
-            else:                              # connexion, vérification, autre page : on attend
-                depuis = None
-                automate._signaler_absence()
-            pause()
+        return lire_liste_affichee(automate, wants, pause)
 
     def attendre(fini, secondes, ouverte=None):
         """Surveille les enregistrements jusqu'à ce que fini() soit vrai ou que le temps soit écoulé."""
@@ -2335,7 +2573,7 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
               + ("jusqu'au passage en arrière-plan." if relais else "pendant le relevé."))
     else:
         print("Enregistrements surveillés dans : " + ", ".join(str(d) for d in dossiers if d != pages))
-    def lire_une_liste(source):
+    def lire_une_liste(source, deja=None):
         """Souhaits d'une source, qui est aussi notée dans listes.json ; [] si elle n'a pas pu être lue."""
         nonlocal wants, attente
         wants, lue, nom = id_wants(source), None, ""
@@ -2349,7 +2587,9 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
                 attente = 0
             if not automate:
                 print("Connecte-toi si besoin, puis Ctrl+S et Entrée sur la page de ta liste.")
-            if automate and not liste:
+            if deja:                           # déjà lue en arrière-plan
+                lue, nom = deja
+            elif automate and not liste:
                 print(f"Lecture de la liste Wants {wants}...")
                 lue = lire_liste(url)
                 nom = nom_depuis_titre(automate.page[1] if automate.page else "")
@@ -2376,6 +2616,10 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
             print(f"Liste recopiée dans {chemin_liste}")
         for a in alertes:
             print("!", a)
+        if lue and not cartes and wants:
+            noter_wants(wants, [])
+            print(f"Liste {nom or wants} vide : rien à relever.")
+            return None
         if not cartes:
             print(f"Aucune carte à l'unité trouvée dans {chemin_liste or source}")
             return []
@@ -2390,14 +2634,18 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
             se_connecter()
             connecter = False
         toutes_cartes = {}
+        en_fond = bool(automate and relais and not attente and (DOSSIER / "lecture_verifiee.txt").exists() and any(map(id_wants, sources)))
+        deja = lire_listes_en_fond() if en_fond else {}
         for source in sources:
-            cartes = lire_une_liste(source)
+            cartes = lire_une_liste(source, deja.get(source))
+            if cartes is None:                 # liste vide sur le site
+                continue
             if not cartes:
                 echouees.append(nom_liste(source))
             for s in cartes:
                 toutes_cartes.setdefault(s.url, s)
         if not toutes_cartes:
-            return False
+            return not echouees
 
         # une carte présente dans plusieurs listes n'est relevée qu'une fois
         listes = lire_listes()
@@ -2477,6 +2725,8 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
             print("  pas d'enregistrement, je passe à la suivante")
     except KeyboardInterrupt:
         print("\nArrêté.")
+    finally:
+        fermer_fond()
     if not listings:
         return False
     restent = sum(s.url not in faites for s in a_faire)

@@ -1166,7 +1166,8 @@ $$("[data-parcourir]").forEach(b => b.onclick = tenter(async () => {
   } finally { b.disabled = false; }
 }));
 
-const TITRES = {envois: [t("Lecture de tes commandes"), t("Commandes à jour"), t("Lecture des commandes incomplète : regarde les lignes marquées d'un « ! »")],
+const TITRES = {listes: [t("Suppression dans tes listes Cardmarket"), t("Tes listes sont à jour sur Cardmarket"), t("Certaines cartes n'ont pas été retirées de tes listes : regarde les lignes marquées d'un « ! »")],
+  envois: [t("Lecture de tes commandes"), t("Commandes à jour"), t("Lecture des commandes incomplète : regarde les lignes marquées d'un « ! »")],
   ventes: [t("Lecture de tes ventes"), t("Ventes à jour"), t("Lecture des ventes incomplète : regarde les lignes marquées d'un « ! »")],
   messages: [t("Envoi des messages"), t("Messages traités"), t("Certains messages ne sont pas partis : regarde les lignes marquées d'un « ! »")],
   prix: [t("Modification des prix"), t("Prix modifiés"), t("Certains prix n'ont pas été modifiés : regarde les lignes marquées d'un « ! »")]};
@@ -1174,7 +1175,7 @@ let lues = 0, enCours = false, sonde, travail = null;       // travail : dernier
 let suiviMasque = 0;
 function montrerSuivi() {
   const vue = vueActuelle();
-  $("#suivi-releve").hidden = !travail || !travail.en_cours && (!travail.n || travail.numero === suiviMasque || !({panier: ["panier", "colis", "miens", "affaires"], ventes: ["ventes", "photos"], prix: ["ventes"], envois: ["envois"], messages: ["miens"]}[travail.genre] || ["releve", "colis"]).includes(vue));
+  $("#suivi-releve").hidden = !travail || !travail.en_cours && (!travail.n || travail.numero === suiviMasque || !({panier: ["panier", "colis", "miens", "affaires"], ventes: ["ventes", "photos"], prix: ["ventes"], envois: ["envois"], listes: ["ecartes", "cartes"], messages: ["miens"]}[travail.genre] || ["releve", "colis"]).includes(vue));
   $("#masquer").hidden = !travail || travail.en_cours;
 }
 $("#masquer").onclick = () => { suiviMasque = travail.numero; montrerSuivi(); };
@@ -1270,13 +1271,13 @@ async function suivre() {
       : r.en_cours ? t("Relevé en cours") : r.reussi ? t("Relevé terminé") : t("Relevé incomplet");
     boutonsLancer.forEach(x => x.disabled = r.en_cours); $("#stop").hidden = !r.en_cours; $("#stop").disabled = r.arret;
     $("#voyant").className = "petit doux";
-    $("#voyant").textContent = r.en_cours ? t`${{panier: t("Ajout au panier"), ventes: t("Lecture des ventes"), prix: t("Modification des prix"), messages: t("Envoi des messages"), envois: t("Lecture des commandes")}[r.genre] || t("Relevé")} en cours${r.total ? ` : ${r.fait}/${r.total}` : ""}` : "";
+    $("#voyant").textContent = r.en_cours ? t`${{panier: t("Ajout au panier"), ventes: t("Lecture des ventes"), prix: t("Modification des prix"), messages: t("Envoi des messages"), envois: t("Lecture des commandes"), listes: t("Suppression dans les listes")}[r.genre] || t("Relevé")} en cours${r.total ? ` : ${r.fait}/${r.total}` : ""}` : "";
     const fini = enCours && !r.en_cours;
     $("#aide-releve").textContent = r.en_cours && !r.connexion && lancement.fond ? t("Une notification te dit quand tu peux faire autre chose, et te rappelle s'il faut revenir.") : "";
     if (fini && !r.reussi) $("#detail-journal").open = true;     // les lignes marquées d'un « ! » s'y trouvent
     enCours = r.en_cours;
     if (fini && r.genre === "panier") { dire(r.reussi ? t("Toutes les cartes sont dans ton panier Cardmarket.") : t("Certaines cartes n'ont pas été ajoutées : regarde le journal.")); await reprendreReleve(); }
-    else if (fini && TITRES[r.genre]) { dire(TITRES[r.genre][r.reussi ? 1 : 2] + "."); if (r.genre === "messages") await chargerMessages(); else if (r.genre === "envois") await chargerEnvois(); else if (ventes) {
+    else if (fini && TITRES[r.genre]) { dire(TITRES[r.genre][r.reussi ? 1 : 2] + "."); if (r.genre === "messages") await chargerMessages(); else if (r.genre === "envois") await chargerEnvois(); else if (r.genre === "listes") { aRetirer.clear(); await chargerEtat(); } else if (ventes) {
       for (const a of r.genre === "prix" ? r.ajouts : []) if (a.resultat.startsWith("le marché a bougé")) choixS.delete(a.n);      // nouveau conseil : à toi de le revalider
       await chargerVentes(); } }
     else if (fini) { dire(r.reussi ? t("Relevé terminé.") : t("Relevé arrêté ou incomplet : regarde le journal.")); await chargerEtat(); }
@@ -1355,6 +1356,24 @@ async function montrerEcartes() {
   oublierHier(); const [c, v] = await Promise.all([api("corrections"), api("vendues")]);
   corrections = c.corrections; vendues = new Set(v.vendues.map(cleOffreE)); dessinerEcartes();
 }
+/* ---- retirer des cartes de ses listes Wants, sur Cardmarket */
+const aRetirer = new Set();                                    // adresses sans critères des cartes cochées
+const listesWants = c => etat.listes.filter(l => l.wants && (l.cartes || []).some(([x]) => chemin(x) === c));
+const caseRetirer = (c, nom) => h("td", {className: "coche"}, h("input", {type: "checkbox", checked: aRetirer.has(c), disabled: !listesWants(c).length, "data-foyer": "retirer" + c, title: listesWants(c).length ? "" : t("Dans aucune liste Wants de Cardmarket"), "aria-label": t`Retirer ${nom} de mes listes Cardmarket`,
+  onchange: e => { e.target.checked ? aRetirer.add(c) : aRetirer.delete(c); redessinerRetirer(); }}));
+const redessinerRetirer = () => { if (!$("#vue-ecartes").hidden) enGardantFoyer(dessinerEcartes); if (!$("#vue-cartes").hidden) enGardantFoyer(dessinerCartesC); };
+/* cartes : [[adresse sans critères, nom]] affichées. Les cases cochées ailleurs ne partent pas avec. */
+function barreRetirer(cartes, achetees) {
+  const possibles = cartes.filter(([c]) => listesWants(c).length), choisies = possibles.filter(([c]) => aRetirer.has(c)), n = choisies.length; if (!possibles.length) return "";
+  const lien = (foyer, texte, action) => h("button", {className: "lien", "data-foyer": foyer, onclick: () => { action(); redessinerRetirer(); }}, texte);
+  return h("div", {className: "rang pousse"}, n < possibles.length ? lien("retirer-tout", t("Tout cocher"), () => possibles.forEach(([c]) => aRetirer.add(c))) : lien("retirer-tout", t("Tout décocher"), () => possibles.forEach(([c]) => aRetirer.delete(c))),
+    h("button", {className: "fort", disabled: enCours || !n, title: t("Les supprime vraiment de tes listes sur le site, en arrière-plan"), onclick: tenter(async () => {
+      const lignes = choisies.map(([c, nom]) => `${nom} : ${listesWants(c).map(l => l.nom).join(", ")}`), suite = lignes.length > 12 ? "\n" + t`et ${lignes.length - 12} autres` : "";
+      if (!await demander(t`Supprimer ${pluriel(n, t("carte"))} de tes listes Wants sur Cardmarket ?` + "\n\n" + lignes.slice(0, 12).join("\n") + suite + "\n\n" + t("Le cockpit ne peut pas les remettre : il faudrait les ajouter de nouveau toi-même sur le site.") + (achetees ? " " + t("Si un vendeur annule sa commande, la carte ne sera donc plus cherchée.") : ""), {oui: t("Supprimer")})) return;
+      await api("listes/retirer", {cartes: choisies.map(([c]) => c), delai: lancement.delai, fond: lancement.fond});
+      lues = 0; $("#journal").textContent = ""; enCours = true; redessinerRetirer(); await suivre(); scrollTo(0, 0);
+    })}, n ? t`Retirer ${pluriel(n, t("carte"))} de mes listes Cardmarket` : t("Retirer de mes listes Cardmarket")));
+}
 /* Oublie ces jugements d'un coup ; « Annuler » les remet. */
 async function oublierOffres(liste, texte) {
   const envoyer = async (c, avis) => { corrections = (await api("correction", {...c, avis})).corrections; }, fini = () => { revision++; resultats = {}; resCartes = null; return apresChangement(); };
@@ -1375,8 +1394,9 @@ function dessinerEcartes() {
   const bouton = (nom, qui, action) => h("td", {className: "n"}, h("button", {className: "petit", "aria-label": `${nom} : ${qui}`, onclick: tenter(action)}, nom));
   const reprendre = (c, v, texte) => () => avecAnnuler(() => { sansAchat.delete(c); noterSansAchat(); return apresChangement(); }, texte);
   const nomC = (c, nom) => { const k = carteDe(c); return h("td", {className: "carte"}, h("strong", {}, k ? nomCarte(k.lien, nom) : lien(c, nom)), h("div", {className: "doux petit"}, k ? nomsListes(k.lien) : t("plus dans tes listes"))); }, prixC = p => h("td", {className: "n"}, p === null ? "–" : euros(p));
-  const ligneCote = ([c, v]) => h("tr", {}, nomC(c, v.nom), prixC(bas(c)), h("td", {className: "n doux"}, jour(v.date)), h("td", {className: "n"}, menuCote({lien: c, carte: v.nom, prix: v.prix ?? bas(c)}, t("Changer…"))), bouton(t("Remettre à acheter"), v.nom, reprendre(c, v, t`${v.nom} est de nouveau à acheter.`)));
-  const teteCote = [t("Carte"), t(">Moins chère en vente"), t(">Depuis le"), "", ""];
+  const ligneCote = ([c, v]) => h("tr", {}, v.quoi === "jamais" && carteDe(c) ? caseRetirer(c, v.nom) : h("td", {className: "coche"}), nomC(c, v.nom), prixC(bas(c)), h("td", {className: "n doux"}, jour(v.date)), h("td", {className: "n"}, menuCote({lien: c, carte: v.nom, prix: v.prix ?? bas(c)}, t("Changer…"))), bouton(t("Remettre à acheter"), v.nom, reprendre(c, v, t`${v.nom} est de nouveau à acheter.`)));
+  const encore = jamais.filter(([c]) => carteDe(c)), parties = jamais.filter(([c]) => !carteDe(c));
+  const teteCote = ["", t("Carte"), t(">Moins chère en vente"), t(">Depuis le"), "", ""];
   const sous = ([c, v]) => bas(c) !== null && bas(c) <= v.prix + 1e-9, ligneSeuil = ([c, v]) => h("tr", {}, nomC(c, v.nom), h("td", {className: "n"}, h("input", {type: "number", min: 0.01, step: 0.5, value: v.prix.toFixed(2), style: "width:7rem;text-align:right", "data-foyer": "seuil" + c, "aria-label": t`Prix maximum de ${v.nom}`, onchange: tenter(e => {
       const p = Math.round(parseFloat(e.target.value) * 100) / 100; if (!(p > 0)) { e.target.value = v.prix.toFixed(2); throw new Error(t("Indique un prix supérieur à 0.")); }
       return avecAnnuler(() => { sansAchat.set(c, {...v, prix: p, date: aujourdhui()}); noterSansAchat(); return apresChangement(); }, t`${v.nom} : proposée seulement jusqu'à ${euros(p)}.`); })})), prixC(bas(c)), h("td", {className: "n doux"}, jour(v.date)), bouton(t("Retirer la limite"), v.nom, reprendre(c, v, t`${v.nom} : plus de prix maximum.`)));
@@ -1387,7 +1407,8 @@ function dessinerEcartes() {
       bouton(c.avis === "ecarter" ? t("Reprendre cette offre") : t("Oublier la correction"), `${c.nom}, ${c.vendeur}`, () => oublierOffres([c], c.avis === "ecarter" ? t`${c.nom} chez ${c.vendeur} : de nouveau proposée.` : t`${c.nom} chez ${c.vendeur} : correction oubliée.`))))]); };
   const teteOffre = [t("Carte"), t("Annonce"), t("Ton avis"), t(">Depuis le"), ""], ecartees = encours.filter(c => c.avis === "ecarter"), jugees = encours.filter(c => c.avis !== "ecarter");
   const contenuE = {
-    cartes: () => [bloc(t("Jamais"), t("Plus proposées dans « Colis conseillés » et « Nouveautés », chez aucun vendeur."), teteCote, jamais.map(ligneCote)), bloc(t("Pas aujourd'hui"), t("Elles reviennent toutes seules demain."), teteCote, aujourdhuiNon.map(ligneCote))],
+    cartes: () => [bloc(t("Jamais"), t("Plus proposées dans « Colis conseillés » et « Nouveautés », chez aucun vendeur."), teteCote, encore.map(ligneCote), barreRetirer(encore.map(([c, v]) => [c, v.nom]), false)), bloc(t("Pas aujourd'hui"), t("Elles reviennent toutes seules demain."), teteCote, aujourdhuiNon.map(ligneCote)),
+      bloc(t("Plus dans tes listes"), t("Déjà retirées de tes listes : cette exclusion ne sert que si tu les y remets."), teteCote, parties.map(ligneCote), h("button", {className: "pousse", onclick: tenter(() => avecAnnuler(() => { parties.forEach(([c]) => sansAchat.delete(c)); noterSansAchat(); return apresChangement(); }, t`Exclusions oubliées : ${parties.length}.`))}, t`Tout oublier (${parties.length})`))],
     prix: () => [bloc(t("Sous ta limite en ce moment"), t("Elles peuvent être proposées, port non compris dans la limite."), teteSeuil, seuils.filter(sous).map(ligneSeuil)), bloc(t("Encore trop chères"), t("Elles attendent qu'une offre passe sous ta limite, port non compris."), teteSeuil, seuils.filter(x => !sous(x)).map(ligneSeuil))],
     offres: () => [bloc(t("Offres écartées"), t("Ces exemplaires précis ne sont plus proposés. La carte peut l'être ailleurs."), teteOffre, parVendeur(ecartees)), bloc(t("États corrigés ou vérifiés"), t("Ces offres comptent toujours, avec l'état que tu as indiqué."), teteOffre, parVendeur(jugees)),
       bloc(t("Plus en vente"), t("Absentes du dernier relevé : vendues, ou modifiées par le vendeur. Ces avis ne servent sans doute plus."), teteOffre, parVendeur(finies), h("button", {className: "pousse", onclick: tenter(() => oublierOffres(finies, t`Avis effacés : ${finies.length}.`))}, t`Tout effacer (${finies.length})`))],
@@ -1747,6 +1768,7 @@ async function annulerCommande(c, lignes) {
   const siennes = lignes.every(x => x.etat) ? [] : (await api("vendeur", {...demandeColis(), gardes: [], cartes: [], vendeur: c.vendeur})).offres;
   const connues = lignes.map(x => x.etat ? x : siennes.find(o => chemin(o.lien) === chemin(x.lien) && Math.abs(o.prix - x.prix) < 0.005)).filter(x => x?.prix);
   const ecarter = async avis => { for (const x of connues) corrections = (await api("correction", offre(x, avis(x)))).corrections; revision++; resCartes = null; };
+  const partie = lignes.some(x => !etat.cartes.some(k => chemin(k.lien) === chemin(x.lien)));
   const vieille = lignes.some(x => !etat.cartes.find(k => chemin(k.lien) === chemin(x.lien))?.recente);
   await avecAnnuler(async () => {
     const jour = aujourdhui();
@@ -1756,7 +1778,7 @@ async function annulerCommande(c, lignes) {
       if (!commandeDe(x.lien) && sansAchat.get(chemin(x.lien))?.quoi === "commandee") sansAchat.delete(chemin(x.lien));
     }
     garder("achetees", [...achetees]); await ecarter(() => "ecarter"); noterSansAchat(); return apresChangement();
-  }, t`${lignes.length > 1 ? pluriel(lignes.length, t("carte")) : lignes[0].carte} de nouveau à acheter. ${vieille ? t("Mets à jour tes achats, puis relance le calcul.") : t("Relance le calcul pour la chercher ailleurs.")}`, () => ecarter(x => !x.verif ? "" : x.verif === "ok" ? "ok" : x.etat));
+  }, t`${lignes.length > 1 ? pluriel(lignes.length, t("carte")) : lignes[0].carte} de nouveau à acheter. ${partie ? t("Remets-la d'abord dans ta liste sur Cardmarket, puis mets à jour tes achats.") : vieille ? t("Mets à jour tes achats, puis relance le calcul.") : t("Relance le calcul pour la chercher ailleurs.")}`, () => ecarter(x => !x.verif ? "" : x.verif === "ok" ? "ok" : x.etat));
 }
 function blocCommandes() {
   const jour = d => d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : t("date inconnue"), dedans = c => [c.vendeur, ...c.lignes.map(x => x.carte)].join(" ").toLowerCase().includes(texteC);
@@ -2125,9 +2147,9 @@ function dessinerCartesC() {
   $("#h-cartes").textContent = statut === "achetees" ? t`${pluriel(cartes.length, t("carte"))} déjà achetée${cartes.length > 1 ? "s" : ""}` : statut ? pluriel(cartes.length, t("carte")) : t`${pluriel(cartes.length, t("carte"))} à acheter`;
   const ou = c => { const k = dejaAchetee(c), cde = k && commandeDe(c.lien), places = k ? [] : placesDansColis(c).filter(p => p[2]), cote = motifCote({lien: c.lien, prix: Infinity});
     return k ? [h("span", {className: "puce"}, t("achetée")), cde ? h("div", {className: "petit"}, nomVendeur(cde[0].vendeur), ", ", h("button", {className: "lien petit", onclick: () => { texteC = c.nom.toLowerCase(); etapeVue = "commande"; aller("miens"); scrollTo(0, 0); }}, t("voir la commande"))) : h("div", {}, h("button", {className: "petit", "data-foyer": "reacheter" + c.lien, "aria-label": t`Remettre ${c.nom} à acheter`, onclick: tenter(() => avecAnnuler(() => { sansAchat.delete(chemin(c.lien)); noterSansAchat(); return apresChangement(); }, t`${c.nom} est de nouveau à acheter.`))}, t("Remettre à acheter")))] : places.length ? [h("span", {className: "puce avis oui"}, t("dans mes colis")), h("div", {className: "petit"}, places.map(([v]) => nomVendeur(v)))] : cote ? h("span", {className: "puce attention"}, sansAchat.get(chemin(c.lien)).quoi === "seuil" ? t`jusqu'à ${euros(sansAchat.get(chemin(c.lien)).prix)}` : cote) : ""; };
-  $("#zone-cartes").replaceChildren(!cartes.length ? h("div", {className: "bloc"}, !etat.cartes.length ? t("Relève d'abord une liste.") : t("Aucune carte ici.")) : h("div", {className: "bloc table"}, h("div", {className: "defile"}, h("table", {}, entete([t("Carte"), t("Les prix en vente (en jaune, la moins chère)"), t("Les moins chères"), t(">Dès"), t("Où elle en est")]), h("tbody", {}, cartes.slice(0, combienC).map(c => {
+  $("#zone-cartes").replaceChildren(!cartes.length ? h("div", {className: "bloc"}, !etat.cartes.length ? t("Relève d'abord une liste.") : t("Aucune carte ici.")) : h("div", {className: "bloc table"}, statut === "achetees" && cartes.some(c => listesWants(chemin(c.lien)).length) ? h("div", {className: "haut rang"}, h("span", {className: "doux"}, t("Tu peux les supprimer de tes listes sur Cardmarket.")), barreRetirer(cartes.map(c => [chemin(c.lien), c.nom]), true)) : "", h("div", {className: "defile"}, h("table", {}, entete([...(statut === "achetees" ? [""] : []), t("Carte"), t("Les prix en vente (en jaune, la moins chère)"), t("Les moins chères"), t(">Dès"), t("Où elle en est")]), h("tbody", {}, cartes.slice(0, combienC).map(c => {
     const l = offresDe(c);
-    return h("tr", {}, h("td", {className: "carte"}, c.sortie ? [h("strong", {}, lien(c.lien, c.nom)), h("div", {className: "doux petit"}, t("plus dans tes listes"))] : h("button", {type: "button", className: "nom", title: t("Chez qui la prendre, et quelles cartes de tes listes prendre avec elle pour amortir le port"), onclick: () => partirDe(c.lien)}, h("strong", {}, c.nom), h("span", {className: "doux petit"}, `${listeC ? "" : nomsListes(c.lien) + ", "}${pluriel(c.offres, t("offre"))}`))),
+    return h("tr", {}, statut === "achetees" ? caseRetirer(chemin(c.lien), c.nom) : "", h("td", {className: "carte"}, c.sortie ? [h("strong", {}, lien(c.lien, c.nom)), h("div", {className: "doux petit"}, t("plus dans tes listes"))] : h("button", {type: "button", className: "nom", title: t("Chez qui la prendre, et quelles cartes de tes listes prendre avec elle pour amortir le port"), onclick: () => partirDe(c.lien)}, h("strong", {}, c.nom), h("span", {className: "doux petit"}, `${listeC ? "" : nomsListes(c.lien) + ", "}${pluriel(c.offres, t("offre"))}`))),
       h("td", {}, l.length ? frise(l[0][0], l.slice(1).map(o => [o[0], texteOffre(o)])) : h("span", {className: "doux petit"}, c.sortie ? "" : resCartes ? c.releve ? t("aucune offre") : t("pas encore relevée") : t("Lecture…"))),
       h("td", {className: "petit"}, l.slice(0, 3).map(o => h("div", {}, `${texteOffre(o)}, `, nomVendeur(o[3])))),
       h("td", {className: "n fort-prix"}, l.length ? euros(l[0][0]) : "–"), h("td", {}, ou(c)));

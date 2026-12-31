@@ -235,6 +235,16 @@ class Releve:
             return reussi
         self.lancer("messages", travail)
 
+    def alleger_listes(self, demandes, adresse, delai):
+        def travail(automate):
+            self.relais = scrap.Relais(adresse + "relais") if adresse else None
+            automate.delai = delai
+            reussi = scrap.retirer_wants(demandes, automate, self.stop.is_set, self.connexion, self.relais)
+            if self.relais and not self.stop.is_set():
+                notifier("Listes : terminé" if reussi else "Listes : à regarder", "Le détail est dans le cockpit.")
+            return reussi
+        self.lancer("listes", travail)
+
     def lire_commandes(self, tout, adresse, delai):
         def travail(automate):
             self.relais = scrap.Relais(adresse + "relais") if adresse else None
@@ -436,6 +446,25 @@ class Cockpit:
                 raise Erreur("Donne un nom à la liste.")
         scrap.modifier_listes(action)
         return {"ok": True}
+
+    def retirer_wants(self, corps):
+        """Supprime des cartes de mes listes Wants, sur Cardmarket."""
+        if sys.platform != "win32":
+            raise Erreur("Les listes ne se modifient que sous Windows.")
+        try:
+            delai = min(600, max(10, int(corps.get("delai") or scrap.DELAI_ALERTE)))
+            voulues = {scrap.chemin_de(str(c)) for c in corps["cartes"]} - {""}
+        except (KeyError, TypeError, ValueError):
+            raise Erreur("Demande illisible.")
+        demandes = {}
+        for cle, liste in scrap.lire_listes().items():
+            cartes = {scrap.chemin_de(c["lien"]): c["nom"] for c in liste["cartes"] or [] if scrap.chemin_de(c["lien"]) in voulues}
+            if cartes and scrap.id_wants(liste["source"]):
+                demandes[scrap.id_wants(liste["source"])] = liste["nom"], cartes
+        if not demandes:
+            raise Erreur("Aucune de ces cartes n'est dans une liste Wants de Cardmarket.")
+        self.releve.alleger_listes(demandes, self.adresse if corps.get("fond", True) else "", delai)
+        return self.releve.etat()
 
     def lancer_releve(self, corps):
         listes = scrap.lire_listes()
@@ -928,7 +957,7 @@ class Requete(BaseHTTPRequestHandler):
         except (ValueError, AssertionError):
             return self.envoyer(400, {"erreur": "Requête illisible."})
         c = self.cockpit
-        actions = {"/api/listes": c.ajouter_liste, "/api/liste": c.modifier_liste, "/api/releve": c.lancer_releve,
+        actions = {"/api/listes": c.ajouter_liste, "/api/listes/retirer": c.retirer_wants, "/api/liste": c.modifier_liste, "/api/releve": c.lancer_releve,
                    "/api/remplir": c.remplir_panier, "/api/ventes/lancer": c.lancer_ventes, "/api/ventes/reglages": c.regler_ventes,
                    "/api/envois/lancer": c.lancer_envois,
                    "/api/photos/preparer": c.preparer_photo, "/api/photos/noter": c.noter_photo,
