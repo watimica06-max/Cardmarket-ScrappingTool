@@ -2082,24 +2082,25 @@ def remplir_panier(articles, automate, arret, connexion, suivi, relais=None):
 
 def scraper(source, tout, telechargements, attente=ATTENTE_CONNEXION, patience=PATIENCE, rythme=1.0,
             automate=None, arret=None, toutes=False,
-            connexion=None, relais=None):
+            connexion=None, relais=None, sauf=()):
     """Relève les cartes d'une source, ou d'une liste de sources ; les pages enregistrées par l'automate
     sont effacées à la fin.
     arret() : fourni par le cockpit, renvoie vrai quand il faut s'arrêter.
     toutes : lire toutes les offres, même celles trop chères pour servir.
     connexion : fourni par le cockpit ; .attend indique qu'on attend la connexion, .faite() qu'elle est
     confirmée à la main.
-    relais : fourni par le cockpit pour continuer en arrière-plan après la première carte."""
+    relais : fourni par le cockpit pour continuer en arrière-plan après la première carte.
+    sauf : adresses, sans critères, des cartes déjà achetées ; leur ancien relevé reste en place."""
     with tempfile.TemporaryDirectory(prefix="cardmarket_", ignore_cleanup_errors=True) as pages:
         try:
             return _scraper([source] if isinstance(source, str) else list(source), tout, telechargements, attente, patience, rythme, automate, Path(pages), arret,
-                            None if toutes else prix_lettre(), connexion, relais if automate else None)
+                            None if toutes else prix_lettre(), connexion, relais if automate else None, {s.split("?")[0] for s in sauf})
         finally:
             if automate:
                 automate.sys.fermer()
 
 
-def _scraper(sources, tout, telechargements, attente, patience, rythme, automate, pages, arret, lettre, connexion, relais=None):
+def _scraper(sources, tout, telechargements, attente, patience, rythme, automate, pages, arret, lettre, connexion, relais=None, sauf=frozenset()):
     """Ouvre les pages et complète le CSV. Renvoie vrai si toutes les cartes ont été relevées."""
     DOSSIER.mkdir(parents=True, exist_ok=True)
     dossiers = [d for d in (DOSSIER, telechargements, pages) if d.is_dir()]
@@ -2404,18 +2405,23 @@ def _scraper(sources, tout, telechargements, attente, patience, rythme, automate
         entieres |= cartes_entieres(listes)
         souhaits += [replace(s, quantite=voulues[s.url]) for s in toutes_cartes.values()]
         anciens = lire_listings()
+        achetees = 0
         noter_historique(anciens)              # les prix d'avant, s'ils n'y sont pas déjà
         for s in souhaits:
             avant = [{**x, "Quantité voulue": s.quantite} for x in anciens.get(s.url, [])]
             # l'ancien relevé reste en place jusqu'au nouveau : un arrêt en route ne fait rien perdre
             listings[s.url] = avant if avant and "Suivi seul" in avant[0] else [ligne_vide(s)]
-            if tout or not a_jour(avant, lettre is None or s.url in entieres):
+            if s.url.split("?")[0] in sauf:
+                achetees += 1
+            elif tout or not a_jour(avant, lettre is None or s.url in entieres):
                 a_faire.append(s)
         for lien, lignes in anciens.items():   # les cartes des autres listes restent telles quelles
             if lien in voulues and lien not in listings:
                 listings[lien] = [{**x, "Quantité voulue": voulues[lien]} for x in lignes]
         ecrire_listings(listings)
         print(f"{len(souhaits)} cartes, {len(a_faire)} à relever.")
+        if achetees:
+            print(f"{achetees} carte(s) déjà achetée(s), ignorée(s).")
         if a_faire and attente and not wants:
             webbrowser.open_new_tab(lieux.adresse(a_faire[0].url))
             print(f"Connecte-toi si besoin : la suite démarre dans {attente} s.")

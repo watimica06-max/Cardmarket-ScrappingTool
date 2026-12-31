@@ -15,12 +15,13 @@ It scans the offers for your Wants lists, works out the cheapest basket with shi
 **Find**: what you could buy
 
 - **Suggested parcels**: the orders worth placing today, and a target price for the cards that can wait.
+- **My cards**: browse your lists, with the prices on sale, and open the page of a card or a seller.
 - **What's new**: what changed between two scans, and the price history of each card.
 - **Deals**: prices that break away from the market, and advice on the same seller's other cards.
 - **A whole list**: the cheapest way to buy the chosen cards, spread across sellers and shipping costs.
 - **The search box**: a card, to see who to buy it from and which other cards absorb the shipping; or a seller, to see all their offers for your lists.
 
-**My parcels**: what you kept, followed through to the order, with photo requests in the seller's language.
+**My parcels**: what you kept, followed through to the order, then a record of the parcels you ordered, with photo requests in the seller's language.
 
 **My prices**: compares each of your offers with the market, suggests a price and changes it on the site. A tab finds your expensive offers without a photo and prepares the image to add, front and back side by side.
 
@@ -70,7 +71,7 @@ Later on, the **Update** button at the bottom of the menu re-reads your purchase
 
 ![A whole list: the cheapest total for each tracking mode](docs/images/en/panier.png)
 
-**Keep** sends a parcel to **My parcels**, where you follow it step by step: needs your decision, photo to request, photo requested, ready, in the cart. A new calculation does not change a kept parcel. If it finds something better, it shows the cards involved and the price difference, and you choose between your parcel and the proposal. After most actions, **Undo** puts everything back as it was.
+**Keep** sends a parcel to **My parcels**, where you follow it step by step: needs your decision, photo to request, photo requested, ready, in the cart, ordered. A new calculation does not change a kept parcel. If it finds something better, it shows the cards involved and the price difference, and you choose between your parcel and the proposal. After most actions, **Undo** puts everything back as it was.
 
 ![My parcels: each kept parcel at its step](docs/images/en/mes-colis.png)
 
@@ -79,6 +80,8 @@ Click a seller name to see their other cards. **Add to the parcel** forces a car
 A card completes a parcel when it costs at least 10% less than the same card elsewhere, in the same condition or better, shipping included. If a copy in worse condition is a better buy, the card is not added automatically: the seller page marks it **Your call** and explains why. A link on each parcel shows how many cards are waiting for your decision.
 
 The cockpit can add the cards of one parcel, or of all ready parcels, to your Cardmarket cart, in the background after the first page. It also updates the scanned prices of the cards it opens. It never places the order.
+
+Once you have placed the order, click **Ordered**: the cards are no longer suggested or scanned. If the seller cancels one, open **Ordered** in **My parcels** and click **Cancelled by the seller**: it is looked for again, from the others.
 
 If a photo or a message from the seller changes things, the **Correct** menu skips the offer or fixes its condition. The correction applies everywhere and survives a new scan. **Who to buy it from?** compares a card across your other sellers, then across all sellers, shipping included.
 

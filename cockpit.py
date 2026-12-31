@@ -174,7 +174,7 @@ class Releve:
             self.fil = threading.Thread(target=self._travailler, args=(travail,), daemon=True)
             self.fil.start()
 
-    def relever(self, sources, tout, manuel, adresse="", delai=scrap.DELAI_ALERTE):
+    def relever(self, sources, tout, manuel, adresse="", delai=scrap.DELAI_ALERTE, sauf=()):
         """adresse : celle du cockpit, pour continuer en arrière-plan ; vide pour rester au premier plan."""
         def travail(automate):
             self.relais = scrap.Relais(adresse + "relais") if adresse and automate and not manuel else None
@@ -182,7 +182,7 @@ class Releve:
                 automate.delai = delai
             reussi = scrap.scraper(
                 sources, tout, Path.home() / "Downloads", attente=0, automate=None if manuel else automate,
-                arret=self.stop.is_set, connexion=self.connexion, relais=self.relais)
+                arret=self.stop.is_set, connexion=self.connexion, relais=self.relais, sauf=sauf)
             trouvees = affaires_nouvelles()
             if trouvees:
                 print(f"{trouvees} : regarde le module Nouveautés.")
@@ -452,7 +452,7 @@ class Cockpit:
         except (TypeError, ValueError):
             raise Erreur("Délai illisible.")
         self.releve.relever(sources, bool(corps.get("tout")), bool(corps.get("manuel")),
-                            self.adresse if corps.get("fond") else "", delai)
+                            self.adresse if corps.get("fond") else "", delai, [str(x) for x in corps.get("sauf") or []])
         return self.releve.etat()
 
     def remplir_panier(self, corps):
@@ -713,6 +713,10 @@ class Cockpit:
         noms = [str(v)[:100] for v in corps.get("vendeurs") or []][:500]
         return self._acheter(corps, lambda o, config, reglages: o.chez(config, reglages, str(corps.get("lien") or ""), noms))
 
+    def offres_cartes(self, corps):
+        """Les offres les moins chères de chaque carte des listes."""
+        return self._acheter(corps, lambda o, config, reglages: o.offres_cartes(config, reglages))
+
     def autour(self, corps):
         """Le meilleur colis à construire autour d'une carte, chez chaque vendeur qui l'a."""
         etats = [str(e) for e in corps.get("etats_carte") or []]
@@ -913,7 +917,7 @@ class Requete(BaseHTTPRequestHandler):
                    "/api/messages/envoyer": c.envoyer_messages, "/api/releve/stop": c.arreter_releve,
                    "/api/releve/reprendre": c.reprendre,
                    "/api/releve/connecte": c.confirmer_connexion, "/api/parcourir": c.parcourir, "/api/panier": c.panier,
-                   "/api/affaires": c.affaires, "/api/colis": c.colis, "/api/vendeur": c.vendeur, "/api/chez": c.chez, "/api/autour": c.autour, "/api/vacances": c.vacances, "/api/nouveautes": c.nouveautes, "/api/historique": c.historique, "/api/correction": c.corriger,
+                   "/api/affaires": c.affaires, "/api/colis": c.colis, "/api/vendeur": c.vendeur, "/api/chez": c.chez, "/api/autour": c.autour, "/api/cartes": c.offres_cartes, "/api/vacances": c.vacances, "/api/nouveautes": c.nouveautes, "/api/historique": c.historique, "/api/correction": c.corriger,
                    "/api/vendeurs": c.corriger_vendeur, "/api/frais": c.enregistrer_frais, "/api/quitter": self.quitter,
                    "/api/redemarrer": self.redemarrer, "/api/langue": c.choisir_langue, "/api/reglages": c.regler,
                    "/api/ports": c.ports, "/api/ports/charger": c.charger_ports}

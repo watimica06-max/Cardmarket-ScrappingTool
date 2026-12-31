@@ -1064,6 +1064,13 @@ def chez(config, reglages, lien, vendeurs):
          "commentaire": o.commentaire, "verif": o.verif, "releve": o.releve} for o in m.groupes.get(cle, []) if o.vendeur.lower() in voulus]}
 
 
+def offres_cartes(config, reglages, combien=12):
+    """{adresse d'une carte des listes: [[prix, état, reverse, vendeur, langue]]}, de la moins chère à la plus chère, sans les abîmées."""
+    m = _marche(config, reglages)
+    return {"offres": {c.lien: [[o.prix, o.etat, o.reverse, o.vendeur, o.langue] for o in sorted(
+        m.groupes.get((c.lien.split("?")[0], bool(re.search(r"isReverseHolo=Y", c.lien, re.I))), []), key=lambda o: o.prix)[:combien]] for c in m.cartes}}
+
+
 def autour(config, reglages, lien, etats=()):
     """
     Un colis construit autour d'une carte voulue à tout prix. Pour chaque vendeur qui l'a : son prix, et les autres

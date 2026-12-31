@@ -15,12 +15,13 @@ Il relève les offres de tes listes Wants, calcule le panier le moins cher port 
 **Trouver** : ce que tu pourrais acheter
 
 - **Colis conseillés** : les commandes qui valent le coup aujourd'hui, et un prix cible pour les cartes à attendre.
+- **Mes cartes** : parcours tes listes, avec les prix en vente, et ouvre la page d'une carte ou d'un vendeur.
 - **Nouveautés** : ce qui a changé entre deux relevés, et l'historique des prix de chaque carte.
 - **Bonnes affaires** : les prix qui décrochent du marché, et un avis sur les autres cartes du même vendeur.
 - **Toute une liste** : l'achat le moins cher pour les cartes choisies, en répartissant les vendeurs et les frais de port.
 - **La recherche** : une carte, pour savoir chez qui la prendre et avec quelles autres cartes amortir le port ; ou un vendeur, pour voir toutes ses offres sur tes listes.
 
-**Mes colis** : ce que tu as gardé, suivi jusqu'à la commande, avec les demandes de photo dans la langue du vendeur.
+**Mes colis** : ce que tu as gardé, suivi jusqu'à la commande, puis la trace des colis commandés, avec les demandes de photo dans la langue du vendeur.
 
 **Mes prix** : compare chacune de tes offres au marché, conseille un prix et le modifie sur le site. Un onglet repère tes offres chères sans photo et prépare l'image à ajouter, recto et verso côte à côte.
 
@@ -70,7 +71,7 @@ Par la suite, le bouton **Mettre à jour**, en bas du menu, relit tes achats, te
 
 ![Toute une liste : le total le moins cher selon le mode de suivi](docs/images/fr/panier.png)
 
-**Garder** envoie un colis dans **Mes colis**, où tu le suis étape par étape : attend ta décision, photo à demander, photo demandée, prêt, dans le panier. Un nouveau calcul ne modifie pas un colis gardé. S'il trouve mieux, il montre les cartes concernées et l'écart de prix, et tu choisis entre ton colis et la proposition. Après la plupart des actions, **Annuler** remet tout comme avant.
+**Garder** envoie un colis dans **Mes colis**, où tu le suis étape par étape : attend ta décision, photo à demander, photo demandée, prêt, dans le panier, commandé. Un nouveau calcul ne modifie pas un colis gardé. S'il trouve mieux, il montre les cartes concernées et l'écart de prix, et tu choisis entre ton colis et la proposition. Après la plupart des actions, **Annuler** remet tout comme avant.
 
 ![Mes colis : chaque colis gardé, à son étape](docs/images/fr/mes-colis.png)
 
@@ -79,6 +80,8 @@ Clique sur le nom d'un vendeur pour voir ses autres cartes. **Ajouter au colis**
 Une carte complète un colis si elle coûte au moins 10 % de moins que la même carte ailleurs, au même état ou mieux, port compris. Si un exemplaire en moins bon état est plus avantageux, elle n'est pas ajoutée d'office : la page du vendeur l'affiche **À toi de trancher** et explique pourquoi. Un lien sur chaque colis indique combien de cartes attendent ta décision.
 
 Le cockpit peut ajouter les cartes d'un colis, ou de tous les colis prêts, à ton panier Cardmarket, en arrière-plan après la première page. Il en profite pour mettre à jour les prix relevés des cartes ouvertes. Il ne passe jamais la commande.
+
+Une fois la commande passée, clique sur **C'est commandé** : les cartes ne sont plus proposées ni relevées. Si le vendeur en annule une, ouvre **Commandé** dans **Mes colis** et clique sur **Annulée par le vendeur** : elle est de nouveau cherchée, chez les autres.
 
 Si une photo ou un message du vendeur change la donne, le menu **Corriger** écarte l'offre ou rectifie son état. La correction vaut partout et reste après un nouveau relevé. **Chez qui la prendre ?** compare une carte chez tes autres vendeurs, puis chez tous les vendeurs, port compris.
 

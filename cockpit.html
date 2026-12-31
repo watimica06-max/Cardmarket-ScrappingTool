@@ -301,6 +301,15 @@ dialog{border:0;border-radius:12px;padding:1.5rem;max-width:30rem;background:var
   <div class="cote"><div class="relance" data-relance="miens"></div><div id="detail-miens" aria-label="Carte choisie"></div></div></div>
 </section>
 
+<section id="vue-cartes" hidden>
+  <div class="entete"><h1 id="h-cartes">Mes cartes</h1><span class="doux" data-fraicheur></span></div>
+  <div class="rang onglets" id="c-listes" role="group" aria-label="Listes affichées"></div>
+  <div class="rang"><input type="search" id="c-texte" placeholder="Carte ou vendeur" aria-label="Filtrer par carte ou vendeur">
+    <label>Afficher <select id="c-statut"><option value="">à acheter</option><option value="achetees">déjà achetées</option><option value="toutes">toutes</option></select></label>
+    <label>Trier par <select id="c-tri"><option value="liste">ordre de la liste</option><option value="nom">nom</option><option value="prix">prix</option></select></label></div>
+  <div id="zone-cartes" class="pile" aria-live="polite"></div>
+</section>
+
 <section id="vue-nouveautes" hidden>
   <div class="entete"><h1 id="h-nouveautes">Nouveautés</h1><div class="rang"><span class="doux" data-fraicheur></span></div></div>
   <div class="deux"><div class="pile">
@@ -390,8 +399,8 @@ dialog{border:0;border-radius:12px;padding:1.5rem;max-width:30rem;background:var
   <div class="bloc">
     <h2 id="h-relever">Relever les listes cochées</h2>
     <div class="lances">
-      <button type="button" data-mode="maj" aria-pressed="true"><strong>Mettre à jour</strong><span>Seulement les cartes ajoutées et les prix de plus de 24 h</span></button>
-      <button type="button" data-mode="tout" aria-pressed="false"><strong>Tout refaire</strong><span>Toutes les cartes, même relevées aujourd'hui</span></button>
+      <button type="button" data-mode="maj" aria-pressed="true"><strong>Mettre à jour</strong><span>Les cartes ajoutées et les prix de plus de 24 h, sauf les cartes déjà achetées</span></button>
+      <button type="button" data-mode="tout" aria-pressed="false"><strong>Tout refaire</strong><span>Toutes les cartes pas encore achetées, même relevées aujourd'hui</span></button>
     </div>
     <div class="rang">
       <label><input type="checkbox" id="fond"> Continuer en arrière-plan après la première carte</label>
@@ -410,7 +419,7 @@ dialog{border:0;border-radius:12px;padding:1.5rem;max-width:30rem;background:var
 </section>
 
 <section id="vue-autour" hidden>
-  <div class="entete"><div><button class="lien" id="a-retour">← Retour</button><h1 id="h-autour">Chez qui la prendre</h1></div><span class="doux" data-fraicheur></span></div>
+  <div class="entete"><div><div class="rang"><button class="lien" id="a-retour">← Retour</button><span id="a-suite" class="rang"></span></div><h1 id="h-autour">Chez qui la prendre</h1></div><span class="doux" data-fraicheur></span></div>
   <div id="zone-comparer" class="pile" aria-live="polite"></div>
   <div class="rang"><h2>Chez tous les vendeurs</h2><label class="pousse">État minimum <select id="a-etat"></select></label></div>
   <p class="doux" style="margin:0">Quelles autres cartes de tes listes prendre avec elle pour amortir le port.</p>
@@ -740,9 +749,11 @@ function enGardantFoyer(dessiner) {
   const cle = document.activeElement?.dataset?.foyer; dessiner();
   if (cle) $$("[data-foyer]").find(e => e.dataset.foyer === cle)?.focus({preventScroll: true});
 }
+/* Une carte déjà achetée n'est plus relevée. */
+const aRelire = c => !c.recente && !dejaAchetee(c);
 function dessinerFraicheur() {
   const cle = d => d.slice(6, 10) + d.slice(3, 5) + d.slice(0, 2) + d.slice(11), dates = etat.cartes.map(c => c.releve).filter(Boolean).sort((a, b) => cle(a).localeCompare(cle(b))), d = dates.at(-1);
-  const vieilles = etat.cartes.filter(c => c.releve && !c.recente).length;
+  const vieilles = etat.cartes.filter(c => c.releve && aRelire(c)).length;
   $$("[data-fraicheur]").forEach(e => { e.textContent = d ? t`Relevé du ${d.slice(0, 5)} à ${d.slice(11, 16)}${vieilles ? t`, ${pluriel(vieilles, t("carte"))} à mettre à jour` : ""}` : t("Pas encore de relevé"); });
 }
 
@@ -755,7 +766,7 @@ function ouvrirVendeur(nom) {
 }
 const nomVendeur = (nom, texte = nom) => h("button", {type: "button", className: "vendeur", title: t`Toutes les cartes de tes listes chez ${nom}`, onclick: () => ouvrirVendeur(nom)}, texte);
 const surCardmarket = nom => lien(`https://www.cardmarket.com/en/Pokemon/Users/${encodeURIComponent(nom)}/Offers/Singles`, "Cardmarket");
-const GROUPES = {colis: [["colis", t("Colis conseillés")], ["nouveautes", t("Nouveautés")], ["affaires", t("Bonnes affaires")], ["panier", t("Toute une liste")]], miens: [], ventes: [["ventes", t("Mes prix")], ["photos", t("Photos à ajouter")]], envois: [],
+const GROUPES = {colis: [["colis", t("Colis conseillés")], ["cartes", t("Mes cartes")], ["nouveautes", t("Nouveautés")], ["affaires", t("Bonnes affaires")], ["panier", t("Toute une liste")]], miens: [], ventes: [["ventes", t("Mes prix")], ["photos", t("Photos à ajouter")]], envois: [],
   releve: [["releve", t("Mes listes")], ["vendeurs", t("Vendeurs")], ["frais", t("Frais de port")], ["ecartes", t("Ce que j'ai écarté")], ["messages", t("Messages types")], ["reglages", t("Mon compte")]]};
 const NOMS = {miens: t("Mes colis"), envois: t("Envois"), autour: t("Chez qui la prendre"), vendeur: t("Un vendeur"), ...Object.fromEntries(Object.values(GROUPES).flat())};
 const groupeDe = vue => ["autour", "vendeur"].includes(vue) ? "colis" : Object.keys(GROUPES).find(g => g === vue || GROUPES[g].some(([v]) => v === vue));
@@ -765,7 +776,7 @@ function dessinerEntree(vue) {
   $("#entree").hidden = !l.length; $("#recherche").hidden = g !== "colis"; $("#chercher-tout").value = ""; $("#trouves").hidden = true;
   $("#onglets-entree").replaceChildren(...l.map(([v, nom]) => h("button", {"aria-pressed": String(v === vue), onclick: () => aller(v)}, nom)));
 }
-const vues = {colis: () => montrerColis(), miens: () => montrerMiens(), panier: () => montrerPanier(), nouveautes: () => montrerNouveautes(), affaires: () => montrerAffaires(), vendeur: () => montrerFiche(), messages: () => montrerMessages(), autour: () => montrerAutour(), ecartes: () => montrerEcartes(), releve: null, ventes: () => chargerVentes(), photos: () => chargerVentes(), envois: () => chargerEnvois(), vendeurs: () => chargerVendeurs(), frais: () => chargerFrais(), reglages: () => dessinerReglages()};
+const vues = {colis: () => montrerColis(), miens: () => montrerMiens(), cartes: () => montrerCartes(), panier: () => montrerPanier(), nouveautes: () => montrerNouveautes(), affaires: () => montrerAffaires(), vendeur: () => montrerFiche(), messages: () => montrerMessages(), autour: () => montrerAutour(), ecartes: () => montrerEcartes(), releve: null, ventes: () => chargerVentes(), photos: () => chargerVentes(), envois: () => chargerEnvois(), vendeurs: () => chargerVendeurs(), frais: () => chargerFrais(), reglages: () => dessinerReglages()};
 /* « Précédent » et « Suivant » du navigateur passent d'un écran à l'autre : chaque écran est une étape de l'historique. */
 history.scrollRestoration = "manual";
 function aller(vue, nouvelle = true) {
@@ -814,8 +825,8 @@ document.addEventListener("click", e => { if (!$("#recherche").contains(e.target
 /* La seule mise à jour du cockpit : achats, ventes ou commandes. */
 function ouvrirMaj(oui) {
   $("#maj-choix").hidden = !oui; $("#maj").setAttribute("aria-expanded", String(oui)); if (!oui) return;
-  const n = etat.cartes.filter(c => !c.recente && etat.listes.some(l => !ignorees.has(l.cle) && (l.cartes || []).some(x => x[0] === c.lien))).length;
-  $("#maj-achats").textContent = n ? t`${pluriel(n, t("carte"))} à relire` : t("Tout a moins de 24 h");
+  const n = etat.cartes.filter(c => aRelire(c) && etat.listes.some(l => !ignorees.has(l.cle) && (l.cartes || []).some(x => x[0] === c.lien))).length;
+  $("#maj-achats").textContent = n ? t`${pluriel(n, t("carte"))} à relire` : t("Tout est à jour");
   if (ventes) $("#maj-ventes").textContent = t`Mes offres, et ${pluriel(ventes.a_relever, t("carte"))} du marché`;
   $$("#maj-choix button:not([data-aller])").forEach(b => b.disabled = enCours); $("#s-auto").disabled = enCours || !ventes?.eprouve;
 }
@@ -1080,9 +1091,10 @@ async function chargerEtat() {
   dessinerListes(); dessinerActives();
   dessinerCartes();
   if (etat.cartes.length) changer(); else resultats = {};
-  nomsVendeurs = null; fichesMiens.clear();
+  nomsVendeurs = null; resCartes = null; fichesMiens.clear();
   if (!$("#vue-colis").hidden) await montrerColis();
   if (!$("#vue-miens").hidden) await montrerMiens();
+  if (!$("#vue-cartes").hidden) await montrerCartes();
   if (!$("#vue-nouveautes").hidden) await montrerNouveautes();
   if (!$("#vue-ecartes").hidden) await montrerEcartes();
   if (!$("#vue-autour").hidden) await montrerAutour();
@@ -1098,9 +1110,10 @@ function dessinerListes() {
   $("#sans-liste").hidden = etat.listes.length > 0; $("#tableau-listes").hidden = $("#choix-listes").hidden = !etat.listes.length;
   compterListes();
   $("#table-listes").replaceChildren(...etat.listes.map(l => {
-    const cartes = (l.cartes || []).map(([lien]) => parLien.get(lien)), vieilles = cartes.filter(c => !c.recente).length;
+    const cartes = (l.cartes || []).map(([lien]) => parLien.get(lien)), vieilles = cartes.filter(aRelire).length;
     const jamais = !cartes.some(c => c.releve);
     const boutons = h("td", {className: "n"},
+      l.cartes ? h("button", {className: "lien", onclick: () => { listeC = l.cle; aller("cartes"); }}, t("Voir les cartes")) : "",
       h("button", {className: "lien", onclick: () => renommer(l, nom)}, t("Renommer")),
       h("button", {className: "lien", onclick: () => boutons.replaceChildren(t("Retirer cette liste ? "),
         h("button", {className: "lien", onclick: tenter(async () => { await api("liste", {cle: l.cle, retirer: true}); await chargerEtat(); })}, t("Oui")),
@@ -1223,7 +1236,7 @@ $$("[data-mode]").forEach(b => b.onclick = () => { modeReleve = b.dataset.mode; 
 $("#lancer").onclick = async () => {
   info(""); boutonsLancer.forEach(x => x.disabled = true);
   try {
-    await api("releve", {listes: etat.listes.map(l => l.cle).filter(k => !ignorees.has(k)), tout: modeReleve === "tout",
+    await api("releve", {listes: etat.listes.map(l => l.cle).filter(k => !ignorees.has(k)), tout: modeReleve === "tout", sauf: cleAchetees() ? cleAchetees().split("|") : [],
       manuel: $("#manuel").checked, fond: $("#fond").checked, delai: parseInt($("#delai").value) || 30});
     lues = 0; $("#journal").textContent = ""; enCours = true; await suivre(); scrollTo(0, 0);
   } catch (e) { info(e.message, true); boutonsLancer.forEach(x => x.disabled = false); }
@@ -1311,7 +1324,7 @@ async function corriger(x, avis) {
   const faite = avis && correctionDe(x.vendeur, x), avait = doitVerifier(x.vendeur, x);
   dire(avis ? t`${x.nom} chez ${x.vendeur} : ${TEXTE_AVIS(avis)}.` : t("Correction annulée."), faite ? async () => { await corriger(faite, ""); if (avait) { noterAVerifier(x.vendeur, x, true); await apresChangement(); } } : undefined);
   if (avis) noterAVerifier(x.vendeur, x, false);
-  revision++; resultats = {};
+  revision++; resultats = {}; resCartes = null;
   if (marche && avis === "ecarter") retirerDuMarche(x);
   if (!$("#vue-affaires").hidden) montrerAffaires();
   if (!$("#vue-panier").hidden) changer();                     // calcul immédiat : le panier d'une liste répond en un instant
@@ -1494,11 +1507,11 @@ async function limiterPrix(cle, nom, prix) {
 const menuCote = (x, titre = t("Ne pas acheter…")) => h("select", {className: "petit corriger", "aria-label": t`Ne pas acheter ${x.carte}`, onchange: tenter(async e => { const quoi = e.target.value; e.target.value = ""; if (quoi === "seuil") await mettreDeCote(x, quoi); else if (quoi) await avecAnnuler(() => mettreDeCote(x, quoi), t`${x.carte} : ${{jour: t("plus proposée aujourd'hui"), jamais: t("plus jamais proposée"), commandee: t("notée comme déjà achetée")}[quoi]}.`); })},
   [["", titre], ["seuil", t("Au-dessus d'un prix…")], ["jour", t("Pas aujourd'hui")], ["jamais", t("Jamais")], ["commandee", t("Je l'ai déjà")]].map(([v, t]) => h("option", {value: v}, t)));
 /* Fait une action, puis propose de tout remettre comme avant. */
-async function avecAnnuler(action, texte) {
-  const a = structuredClone({gardes, sansAchat: [...sansAchat], exclus: reglages.exclus, hors: [...horsColis], pris: [...colisPris], achetees: [...achetees], aVerifier: [...aVerifier], erreurs: [...erreurs]});
+async function avecAnnuler(action, texte, defaire) {
+  const a = structuredClone({gardes, sansAchat: [...sansAchat], exclus: reglages.exclus, hors: [...horsColis], pris: [...colisPris], achetees: [...achetees], aVerifier: [...aVerifier], erreurs: [...erreurs], commandes});
   dernierDit = ""; await action();
-  dire(texte || dernierDit, () => {
-    gardes = a.gardes; sansAchat = new Map(a.sansAchat); reglages.exclus = a.exclus; horsColis = new Set(a.hors); colisPris = new Set(a.pris); achetees = new Set(a.achetees); aVerifier = new Map(a.aVerifier); erreurs = new Map(a.erreurs);
+  dire(texte || dernierDit, async () => {
+    await defaire?.(); commandes = a.commandes; noterCommandes(); gardes = a.gardes; sansAchat = new Map(a.sansAchat); reglages.exclus = a.exclus; horsColis = new Set(a.hors); colisPris = new Set(a.pris); achetees = new Set(a.achetees); aVerifier = new Map(a.aVerifier); erreurs = new Map(a.erreurs);
     garder("colis-gardes", gardes); garder("achetees", [...achetees]); garder("a-verifier", [...aVerifier]); garderErreurs(); noterSansAchat(); changer(); return apresChangement();
   });
 }
@@ -1676,10 +1689,65 @@ function blocConflits() {
       h("button", {className: "lien", onclick: tenter(() => { for (const c of refuses) refuserConflit(c, false); })}, t("Revoir"))) : "",
     resColis.conflits_complets === false ? h("p", {className: "petit doux"}, t("La comparaison avec tes colis gardés a été interrompue : il peut rester une meilleure solution.")) : "");
 }
+/* ---------- colis commandés : [{id, vendeur, date, port, lignes: [{…, annulee: date}]}]. On les suppose reçus ; seule une annulation les change. */
+let commandes = lire("commandes", null) || (() => {
+  // les achats d'avant ce suivi : le vendeur se retrouve dans les cartes notées comme ajoutées au panier
+  const par = new Map();
+  for (const [c, v] of sansAchat) {
+    if (v.quoi !== "commandee") continue;
+    const cle = [...achetees].filter(k => chemin(k.split("|")[1] || "") === c).at(-1); if (!cle) continue;
+    const [vendeur, adresse, prix] = cle.split("|"), id = `${v.date || ""}|${vendeur}`;
+    if (!par.has(id)) par.set(id, {id, vendeur, date: v.date || "", port: null, lignes: []});
+    par.get(id).lignes.push({carte: v.nom, lien: adresse, prix: parseFloat(prix) || null, quantite: 1});
+  }
+  return [...par.values()].sort((a, b) => a.date.localeCompare(b.date));
+})();
+const noterCommandes = () => garder("commandes", commandes);
+noterCommandes();
+let texteC = "", combienCde = 20;                              // recherche dans les colis commandés
+/* La dernière commande de cette carte qui n'a pas été annulée : [commande, ligne], ou undefined. */
+const commandeDe = lienCarte => { for (const c of [...commandes].reverse()) { const x = c.lignes.find(x => !x.annulee && chemin(x.lien) === chemin(lienCarte)); if (x) return [c, x]; } };
 function commander(c) {
   colisPris.delete(c.nom); fichesMiens.delete(c.nom);
   for (const x of c.lignes) sansAchat.set(chemin(x.lien), {nom: x.carte, quoi: "commandee", date: aujourdhui()});
-  noterSansAchat(); dire(t`${pluriel(c.lignes.length, t("carte"))} de ${c.nom} : déjà commandées, je ne les propose plus.`); return libererColis(c);
+  commandes = [...commandes, {id: `${Date.now()}|${c.nom}`, vendeur: c.nom, date: aujourdhui(), port: c.port ?? null, lignes: c.lignes.map(x => ({...ligneGardee(x), ...(x.verif && {verif: x.verif})}))}]; noterCommandes();
+  noterSansAchat(); dire(t`${pluriel(c.lignes.length, t("carte"))} de ${c.nom} : commandées, je ne les propose plus. Tu les retrouves dans « Commandé ».`); return libererColis(c);
+}
+/* Le vendeur n'a pas envoyé ces cartes : elles sont de nouveau cherchées, mais plus chez lui. */
+async function annulerCommande(c, lignes) {
+  const offre = (x, avis) => ({vendeur: c.vendeur, nom: x.carte, lien: x.lien, etat: x.etat, langue: x.langue, reverse: !!x.reverse, prix: x.prix, avis, annonce: x.verif || ""});
+  // un achat d'avant ce suivi : l'état de l'offre se retrouve dans le relevé
+  const siennes = lignes.every(x => x.etat) ? [] : (await api("vendeur", {...demandeColis(), gardes: [], cartes: [], vendeur: c.vendeur})).offres;
+  const connues = lignes.map(x => x.etat ? x : siennes.find(o => chemin(o.lien) === chemin(x.lien) && Math.abs(o.prix - x.prix) < 0.005)).filter(x => x?.prix);
+  const ecarter = async avis => { for (const x of connues) corrections = (await api("correction", offre(x, avis(x)))).corrections; revision++; resCartes = null; };
+  const vieille = lignes.some(x => !etat.cartes.find(k => chemin(k.lien) === chemin(x.lien))?.recente);
+  await avecAnnuler(async () => {
+    const jour = aujourdhui();
+    commandes = commandes.map(k => k.id !== c.id ? k : {...k, lignes: k.lignes.map(x => lignes.includes(x) ? {...x, annulee: jour} : x)}); noterCommandes();
+    for (const x of lignes) {
+      for (const cle of [...achetees]) if (cle.startsWith(c.vendeur + "|") && chemin(cle.split("|")[1]) === chemin(x.lien)) achetees.delete(cle);
+      if (!commandeDe(x.lien) && sansAchat.get(chemin(x.lien))?.quoi === "commandee") sansAchat.delete(chemin(x.lien));
+    }
+    garder("achetees", [...achetees]); await ecarter(() => "ecarter"); noterSansAchat(); return apresChangement();
+  }, t`${lignes.length > 1 ? pluriel(lignes.length, t("carte")) : lignes[0].carte} de nouveau à acheter. ${vieille ? t("Mets à jour tes achats, puis relance le calcul.") : t("Relance le calcul pour la chercher ailleurs.")}`, () => ecarter(x => !x.verif ? "" : x.verif === "ok" ? "ok" : x.etat));
+}
+function blocCommandes() {
+  const jour = d => d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : t("date inconnue"), dedans = c => [c.vendeur, ...c.lignes.map(x => x.carte)].join(" ").toLowerCase().includes(texteC);
+  const liste = h("div", {className: "pile"}), dessiner = () => {
+    const l = [...commandes].reverse().filter(dedans);
+    liste.replaceChildren(...l.slice(0, combienCde).map(c => {
+      const actives = c.lignes.filter(x => !x.annulee && dejaAchetee(x)), prix = c.lignes.filter(x => !x.annulee).reduce((s, x) => s + (x.prix || 0) * x.quantite, 0);
+      return h("div", {className: "bloc table", style: "overflow:visible"}, h("div", {className: "haut rang"}, h("div", {style: "flex:1 1 16rem"}, h("h3", {}, nomVendeur(c.vendeur)), h("span", {className: "doux"}, t`Commandé le ${jour(c.date)}, `, surCardmarket(c.vendeur))),
+          h("div", {className: "n"}, h("div", {className: "total"}, euros(prix + (c.port || 0))), h("div", {className: "doux"}, `${pluriel(compterEx(c.lignes.filter(x => !x.annulee)), t("carte"))}${c.port === null ? "" : t`, dont ${euros(c.port)} de port`}`)),
+          actives.length > 1 ? troisPoints(c.vendeur, [h("button", {onclick: tenter(() => annulerCommande(c, actives))}, t("Tout le colis est annulé"))]) : ""),
+        h("div", {className: "defile"}, h("table", {}, h("tbody", {}, c.lignes.map(x => h("tr", {className: x.annulee ? "fait" : ""}, h("td", {}, h("strong", {}, etat.cartes.some(k => chemin(k.lien) === chemin(x.lien)) ? nomCarte(etat.cartes.find(k => k.lien === x.lien || chemin(k.lien) === chemin(x.lien)).lien, x.carte) : lien(x.lien, x.carte)), x.quantite > 1 ? ` × ${x.quantite}` : "",
+            x.etat ? h("div", {className: "doux petit"}, `${x.etat}${x.reverse ? " Reverse" : ""}, ${t(x.langue)}`) : ""), h("td", {className: "n"}, x.prix ? euros(x.prix) : "–"),
+          h("td", {className: "n"}, x.annulee ? h("span", {className: "puce attention"}, t`annulée le ${jour(x.annulee)}`) : dejaAchetee(x) ? h("button", {className: "petit", "aria-label": t`${x.carte} annulée par ${c.vendeur}`, onclick: tenter(() => annulerCommande(c, [x]))}, t("Annulée par le vendeur")) : h("span", {className: "puce"}, t("de nouveau à acheter")))))))));
+    }), l.length ? "" : h("p", {className: "doux"}, t("Rien ne correspond à ta recherche.")), l.length > combienCde ? h("button", {onclick: () => { combienCde += 20; dessiner(); }}, t`Voir plus (encore ${l.length - combienCde})`) : "");
+  };
+  dessiner();
+  return h("section", {className: "etape", id: "etape-commande"}, h("div", {className: "rang"}, h("div", {}, h("h2", {}, ETAPES.commande[0]), h("span", {className: "doux"}, ETAPES.commande[1])),
+    h("input", {type: "search", className: "pousse", value: texteC, placeholder: t("Carte ou vendeur"), "aria-label": t("Filtrer par carte ou vendeur"), "data-foyer": "cherche-commande", oninput: e => { texteC = e.target.value.trim().toLowerCase(); combienCde = 20; dessiner(); }})), liste);
 }
 let colisPris = new Set();                                      // vendeurs dont le colis est sélectionné, pour les ajouter au panier d'un coup
 let horsColis = new Set(), colisChoisi = null;                 // cartes décochées dans les colis proposés ; carte affichée à droite
@@ -1755,12 +1823,13 @@ function partirDe(lien, origine) {
   comparee = origine || (c ? {vendeur: c.nom, x: c.lignes.find(x => chemin(x.lien) === chemin(lien))} : null);
   aller("autour"); scrollTo(0, 0);
 }
+const nomCarte = (adresse, texte) => h("button", {type: "button", className: "vendeur", title: t("Chez qui la prendre ?"), onclick: () => partirDe(adresse)}, texte);
 $("#a-retour").onclick = () => history.state?.de ? history.back() : aller("colis");
 $("#a-etat").onchange = e => { depart = {...depart, etat: e.target.value}; garder("depart", depart); tenter(chercherAutour)(); };
 async function montrerAutour() {
   if (!etat.modes.length) return;
   $("#a-etat").replaceChildren(h("option", {value: ""}, t("Tous")), ...ETATS_CARTE.filter(e => e !== "PO").map(e => h("option", {value: e}, e)));
-  $("#a-etat").value = depart.etat; await Promise.all([montrerComparaison(), chercherAutour()]);
+  $("#a-etat").value = depart.etat; dessinerSuite(); await Promise.all([montrerComparaison(), chercherAutour()]);
 }
 async function chercherAutour() {
   const carte = etat.cartes.find(c => c.lien === depart.lien), zone = $("#zone-autour"), moi = ++tourAutour;
@@ -1802,7 +1871,7 @@ function dessinerAutour() {
 }
 function detailAutour(c, dedans, offre) {
   const k = compteAutour(c), ligne = (x, coche, eco) => h("tr", {className: coche && !coche.checked ? "hors" : ""}, h("td", {className: "coche"}, coche || ""),
-    h("td", {}, h("strong", {}, lien(x.lien, x.carte)), x.quantite > 1 ? ` × ${x.quantite}` : "", h("div", {className: "doux petit"}, nomsListes(x.lien)), x.commentaire ? h("div", {className: "doux petit mot"}, x.commentaire) : ""), h("td", {}, offre(x)), h("td", {className: "n"}, euros(x.prix)), h("td", {className: "n"}, eco));
+    h("td", {}, h("strong", {}, coche ? nomCarte(x.lien, x.carte) : lien(x.lien, x.carte)), x.quantite > 1 ? ` × ${x.quantite}` : "", h("div", {className: "doux petit"}, nomsListes(x.lien)), x.commentaire ? h("div", {className: "doux petit mot"}, x.commentaire) : ""), h("td", {}, offre(x)), h("td", {className: "n"}, euros(x.prix)), h("td", {className: "n"}, eco));
   return h("div", {className: "bloc table"}, h("div", {className: "haut rang"}, h("div", {}, h("h2", {}, nomVendeur(c.nom)), h("span", {className: "doux"}, c.garde ? t`En plus de ton colis gardé de ${pluriel(c.garde.nb, t("carte"))}. ` : "", surCardmarket(c.nom))),
       h("div", {className: "pousse n"}, h("div", {className: "total"}, euros(k.payer)), h("div", {className: "doux"}, t`${pluriel(k.nb, t("carte"))}, dont ${euros(k.port)} de port`)),
       h("button", {className: "fort", disabled: dedans && !k.avec.length, onclick: tenter(async () => { await avecAnnuler(() => ajouterAuColis(c.nom, c.carte, k.avec)); aller("miens"); scrollTo(0, 0); })}, c.garde ? t("Ajouter à ce colis gardé") : t("Garder ce colis"))),
@@ -1936,7 +2005,8 @@ const fichesMiens = new Map();                                 // vendeur -> ses
 const horsPrets = new Set();                                   // colis prêts que tu laisses pour plus tard
 let etapeVue = "";                                             // étape affichée seule, ou "" pour toutes
 const ETAPES = {decider: [t("Attend ta décision"), t("Quelque chose a changé depuis que tu l'as gardé.")], photo: [t("Photo à demander"), t("Relis le message, puis envoie-le : il part tel quel.")], attente: [t("Photo demandée"), t("Le vendeur te répond sur Cardmarket. Dis ici ce que vaut la carte.")],
-  pret: [t("Prêt"), t("Il ne reste plus qu'à les mettre dans ton panier Cardmarket.")], panier: [t("Dans ton panier Cardmarket"), t("Passe la commande sur le site, puis reviens le dire ici."), t("Dans le panier")]};
+  pret: [t("Prêt"), t("Il ne reste plus qu'à les mettre dans ton panier Cardmarket.")], panier: [t("Dans ton panier Cardmarket"), t("Passe la commande sur le site, puis reviens le dire ici."), t("Dans le panier")],
+  commande: [t("Commandé"), t("Rien à faire. Si le vendeur annule une carte, dis-le ici : elle sera de nouveau cherchée chez les autres.")]};
 /* Le colis tel que tu l'as gardé, complété par le calcul, ou par la fiche du vendeur s'il est trop récent. */
 function colisMien(g) {
   const connus = resColis ? [...resColis.gardes, ...resColis.colis].filter(c => c.nom === g.vendeur) : [], f = fichesMiens.get(g.vendeur), base = connus[0] || f;
@@ -1973,11 +2043,10 @@ function dessinerMiens() {
   const tous = gardes.map(colisMien); for (const c of tous) par[etapeDe(c, aTrancher)].push(c);
   noterMiens();
   const inconnus = tous.filter(c => (c.incomplet || c.lignes.some(x => x.inconnue)) && !fichesMiens.has(c.nom)).map(c => c.nom); if (inconnus.length) completerMiens(inconnus);
-  const seuls = {photo: lettresSeules(false), attente: lettresSeules(true)}, nombre = e => par[e].length + (seuls[e]?.length || 0), coches = tous.map(colisCoche).filter(c => c.lignes.length);
+  const seuls = {photo: lettresSeules(false), attente: lettresSeules(true)}, nombre = e => e === "commande" ? commandes.length : par[e].length + (seuls[e]?.length || 0), coches = tous.map(colisCoche).filter(c => c.lignes.length);
   const perdues = autresErreurs(tous), conflits = resColis ? blocConflits() : "", ouverts = conflitsOuverts().length > 0, nDecider = nombre("decider") + (perdues ? 1 : 0);
   $("#h-miens").textContent = coches.length ? t`${coches.length} colis gardé${coches.length > 1 ? "s" : ""} pour ${euros(coches.reduce((s, c) => s + c.prix + c.port, 0))}` : t("Mes colis");
-  const total = Object.keys(ETAPES).reduce((s, e) => s + nombre(e), 0) + (nDecider - nombre("decider"));
-  if (!total) { $("#detail-miens").replaceChildren(); return zone.replaceChildren(h("div", {className: "bloc"}, h("h2", {}, t("Aucun colis en cours")), h("p", {}, t("Dans « Trouver », clique sur « Garder » : le colis arrive ici et tu le suis jusqu'à la commande.")), h("button", {className: "fort", onclick: () => aller("colis")}, t("Voir les colis conseillés"))), boutonVider()); }
+  const total = Object.keys(ETAPES).reduce((s, e) => s + (e === "commande" ? 0 : nombre(e)), 0) + (nDecider - nombre("decider"));
   if (etapeVue && !(etapeVue === "decider" ? nDecider : nombre(etapeVue))) etapeVue = "";
   const lignes = Object.keys(ETAPES).filter(e => !etapeVue || e === etapeVue).flatMap(e => par[e]).flatMap(c => c.lignes.map(x => [c, x])), choisi = lignes.find(([c, x]) => cleAchat(c, x) === colisChoisi) || lignes[0];
   const attendues = envoye => new Map(courrier ? lettres(envoye).map(m => [m.vendeur, m]) : []), aEnvoyer = attendues(false), envoyees = attendues(true);
@@ -1989,19 +2058,59 @@ function dessinerMiens() {
       suite: [aEnvoyer.get(c.nom), envoyees.get(c.nom)].map((m, i) => m ? blocMessage(m, !!i, true) : "")});
   };
   const etape = e => {
-    const n = e === "decider" ? nDecider : nombre(e); if (!n || etapeVue && etapeVue !== e) return "";
+    const n = e === "decider" ? nDecider : nombre(e); if (!n || (etapeVue ? etapeVue !== e : e === "commande")) return "";
+    if (e === "commande") return blocCommandes();
     const prets = par.pret.filter(c => !horsPrets.has(c.nom)).flatMap(c => lignesPanier(colisCoche(c)));
     return h("section", {className: "etape", id: "etape-" + e}, h("div", {className: "rang"}, h("div", {}, h("h2", {}, ETAPES[e][0]), h("span", {className: "doux"}, ETAPES[e][1])),
         e === "pret" && par.pret.length > 1 ? h("span", {className: "pousse"}, boutonRemplir(prets, "jaune")) : "", e === "panier" ? h("span", {className: "pousse"}, boutonVider()) : ""),
       e === "decider" ? [perdues, ouverts ? conflits : ""] : "", par[e].map(colis(e)), (seuls[e] || []).map(m => blocMessage(m, e === "attente")), e === "photo" ? h("div", {id: "m-actions", className: "nuit", hidden: true}) : "");
   };
-  zone.replaceChildren(h("div", {className: "parcours", role: "group", "aria-label": t("Étapes")}, h("button", {"aria-pressed": String(!etapeVue), "data-foyer": "etape", onclick: () => { etapeVue = ""; enGardantFoyer(dessinerMiens); }}, t("Tout")),
-    Object.entries(ETAPES).map(([e, [long, , nom = long]]) => { const n = e === "decider" ? nDecider : nombre(e); return h("button", {className: e === "decider" && n ? "urgent" : "", disabled: !n, "aria-pressed": String(etapeVue === e), "data-foyer": "etape" + e, onclick: () => { etapeVue = e; enGardantFoyer(dessinerMiens); }}, h("b", {}, String(n)), nom); })),
+  const parcours = h("div", {className: "parcours", role: "group", "aria-label": t("Étapes")}, h("button", {"aria-pressed": String(!etapeVue), "data-foyer": "etape", onclick: () => { etapeVue = ""; enGardantFoyer(dessinerMiens); }}, t("Tout")),
+    Object.entries(ETAPES).map(([e, [long, , nom = long]]) => { const n = e === "decider" ? nDecider : nombre(e); return h("button", {className: e === "decider" && n ? "urgent" : "", disabled: !n, "aria-pressed": String(etapeVue === e), "data-foyer": "etape" + e, onclick: () => { etapeVue = e; enGardantFoyer(dessinerMiens); }}, h("b", {}, String(n)), nom); }));
+  if (!total && etapeVue !== "commande") { $("#detail-miens").replaceChildren(); return zone.replaceChildren(parcours, h("div", {className: "bloc"}, h("h2", {}, t("Aucun colis en cours")), h("p", {}, t("Dans « Trouver », clique sur « Garder » : le colis arrive ici et tu le suis jusqu'à la commande.")), h("button", {className: "fort", onclick: () => aller("colis")}, t("Voir les colis conseillés"))), boutonVider()); }
+  zone.replaceChildren(parcours,
     blocPropositions(), ...Object.keys(ETAPES).map(etape), ouverts ? "" : conflits);
   if (choisi) detailColis(...choisi, true); else $("#detail-miens").replaceChildren();
   if (courrier) apercus();
 }
 let attenteOuverte = false;
+
+/* ---------- mes cartes : parcourir ses listes, et aller vers une carte ou un vendeur */
+let resCartes = null, tourCartes = 0, listeC = lire("cartes-liste", ""), suiteC = [], combienC = 60;       // resCartes : adresse -> offres ; suiteC : cartes affichées, pour passer de l'une à l'autre
+async function montrerCartes() {
+  if (!etat.modes.length) return;
+  if (resCartes) return dessinerCartesC();
+  const moi = ++tourCartes; dessinerCartesC();
+  const r = await api("cartes", {...demandeColis(), gardes: [], cartes: []});
+  if (moi === tourCartes) { resCartes = r.offres; dessinerCartesC(); }
+}
+function dessinerCartesC() {
+  const texte = $("#c-texte").value.trim().toLowerCase(), statut = $("#c-statut").value, tri = $("#c-tri").value, exclus = new Set(reglages.exclus.map(v => v.toLowerCase()));
+  if (!etat.listes.some(l => l.cle === listeC)) listeC = "";
+  const parLien = new Map(etat.cartes.map(c => [c.lien, c])), bonne = c => statut === "toutes" || !!dejaAchetee(c) === (statut === "achetees");
+  const deListe = l => [...contenu(l ? [l] : etat.listes).keys()].map(x => parLien.get(x)).filter(c => c && bonne(c)), offresDe = c => (resCartes?.[c.lien] || []).filter(o => !exclus.has(o[3].toLowerCase()));
+  $("#c-listes").replaceChildren(...[null, ...etat.listes].map(l => h("button", {"aria-pressed": String((l?.cle || "") === listeC), "data-foyer": "liste-c" + (l?.cle || ""), onclick: () => { listeC = l?.cle || ""; garder("cartes-liste", listeC); combienC = 60; enGardantFoyer(dessinerCartesC); }}, `${l ? l.nom : t("Toutes")} (${deListe(l).length})`)));
+  const cartes = deListe(etat.listes.find(l => l.cle === listeC)).filter(c => !texte || c.nom.toLowerCase().includes(texte) || offresDe(c).some(o => o[3].toLowerCase().includes(texte)));
+  if (tri !== "liste") cartes.sort(tri === "nom" ? (a, b) => a.nom.localeCompare(b.nom) : (a, b) => (a.prix ?? Infinity) - (b.prix ?? Infinity));
+  suiteC = cartes.map(c => c.lien);
+  $("#h-cartes").textContent = statut === "achetees" ? t`${pluriel(cartes.length, t("carte"))} déjà achetée${cartes.length > 1 ? "s" : ""}` : statut ? pluriel(cartes.length, t("carte")) : t`${pluriel(cartes.length, t("carte"))} à acheter`;
+  const ou = c => { const k = dejaAchetee(c), cde = k && commandeDe(c.lien), places = k ? [] : placesDansColis(c).filter(p => p[2]), cote = motifCote({lien: c.lien, prix: Infinity});
+    return k ? [h("span", {className: "puce"}, t("achetée")), cde ? h("div", {className: "petit"}, nomVendeur(cde[0].vendeur)) : ""] : places.length ? [h("span", {className: "puce avis oui"}, t("dans mes colis")), h("div", {className: "petit"}, places.map(([v]) => nomVendeur(v)))] : cote ? h("span", {className: "puce attention"}, sansAchat.get(chemin(c.lien)).quoi === "seuil" ? t`jusqu'à ${euros(sansAchat.get(chemin(c.lien)).prix)}` : cote) : ""; };
+  $("#zone-cartes").replaceChildren(!cartes.length ? h("div", {className: "bloc"}, !etat.cartes.length ? t("Relève d'abord une liste.") : t("Aucune carte ici.")) : h("div", {className: "bloc table"}, h("div", {className: "defile"}, h("table", {}, entete([t("Carte"), t("Les prix en vente (en jaune, la moins chère)"), t("Les moins chères"), t(">Dès"), t("Où elle en est")]), h("tbody", {}, cartes.slice(0, combienC).map(c => {
+    const l = offresDe(c);
+    return h("tr", {}, h("td", {className: "carte"}, h("button", {type: "button", className: "nom", title: t("Chez qui la prendre, et quelles cartes de tes listes prendre avec elle pour amortir le port"), onclick: () => partirDe(c.lien)}, h("strong", {}, c.nom), h("span", {className: "doux petit"}, `${listeC ? "" : nomsListes(c.lien) + ", "}${pluriel(c.offres, t("offre"))}`))),
+      h("td", {}, l.length ? frise(l[0][0], l.slice(1).map(o => [o[0], texteOffre(o)])) : h("span", {className: "doux petit"}, resCartes ? c.releve ? t("aucune offre") : t("pas encore relevée") : t("Lecture…"))),
+      h("td", {className: "petit"}, l.slice(0, 3).map(o => h("div", {}, `${texteOffre(o)}, `, nomVendeur(o[3])))),
+      h("td", {className: "n fort-prix"}, l.length ? euros(l[0][0]) : "–"), h("td", {}, ou(c)));
+  })))), cartes.length > combienC ? h("div", {className: "bas"}, h("button", {onclick: () => { combienC += 100; dessinerCartesC(); }}, t`Voir plus (encore ${cartes.length - combienC})`)) : ""));
+}
+$("#c-texte").oninput = () => { combienC = 60; dessinerCartesC(); };
+$("#c-statut").onchange = $("#c-tri").onchange = () => { combienC = 60; dessinerCartesC(); };
+/* Sur la page d'une carte : la précédente et la suivante de la liste d'où tu viens. */
+function dessinerSuite() {
+  const i = suiteC.indexOf(depart.lien), nom = l => etat.cartes.find(c => c.lien === l)?.nom, aller = (l, texte) => l && nom(l) ? h("button", {className: "lien", onclick: () => partirDe(l)}, texte(nom(l))) : "";
+  $("#a-suite").replaceChildren(i < 0 ? "" : aller(suiteC[i - 1], n => `‹ ${n}`), i < 0 ? "" : aller(suiteC[i + 1], n => `${n} ›`), depart.lien ? lien(depart.lien, t("Voir sur Cardmarket")) : "");
+}
 
 /* ---------- un vendeur : ses cartes de tes listes, leur place parmi les autres offres, et le colis où elles sont */
 let resFiche = null, tourFiche = 0, carteFiche = null;
@@ -2059,7 +2168,7 @@ function detailFiche(x) {
   $("#detail-vendeur").replaceChildren(h("div", {className: "bloc detail"}, enTeteDetail(x, resFiche.nom, x.valeur === null ? t("pas de prix de référence") : t`${euros(Math.abs(sous))} ${sous < 0 ? t("au-dessus de") : t("sous")} sa valeur de ${euros(x.valeur)}`),
     raison ? h("p", {style: "margin:0"}, h("strong", {}, AVIS_FICHE[x.avis][0]), h("br"), raison) : "",
     x.commentaire ? mot({commentaire: x.commentaire, defauts: []}) : "",
-    h("div", {className: "actions"}, boutonsColis(x)),
+    h("div", {className: "actions"}, boutonsColis(x), h("button", {title: t("Chez qui la prendre, et quelles cartes de tes listes prendre avec elle pour amortir le port"), onclick: () => partirDe(x.lien)}, t("Chez qui la prendre ?"))),
     h("div", {}, h("h4", {style: "margin-bottom:.4rem"}, t("Les offres les moins chères")), listeOffres(x, x.ailleurs)),
     actionsOffre(x, resFiche.nom, menuCote(x)), histoMini(x)));
 }
@@ -3217,7 +3326,7 @@ function dessinerReglages() {
   $("#r-pays").value = r.pays;
   $("#r-chez-moi").textContent = t`${nomPays(r.pays)} seulement`;
   $$("[data-monde]").forEach(b => b.setAttribute("aria-pressed", String((b.dataset.monde === "oui") === r.international)));
-  const vieilles = etat.cartes.filter(c => c.releve && !c.recente).length, manque = r.international || r.pays !== "France";
+  const vieilles = etat.cartes.filter(c => c.releve && aRelire(c)).length, manque = r.international || r.pays !== "France";
   $("#r-zone").textContent = (r.international ? t("Un vendeur étranger n'est proposé que si le port depuis son pays est connu.") : t("Les offres des autres pays sont ignorées."))
     + (vieilles ? " " + t`${pluriel(vieilles, t("carte"))} à relever de nouveau pour en tenir compte partout.` : "");
   $("#r-ports").textContent = r.ports.date ? t`Livraison : ${nomPays(r.pays)}. Tarifs chargés pour ${r.ports.pays} pays, le ${r.ports.date}.`
